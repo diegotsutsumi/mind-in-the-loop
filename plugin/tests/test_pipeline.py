@@ -96,6 +96,7 @@ class FullPathTest(PipelineCase):
         self.assertNotIn("recommender", self.caller.agents())
         delivered = self.steer("tool")
         self.assertIn("required check is not met yet", delivered.context)
+        self.assertIn("not met yet: CI green", delivered.context)
         self.assertIn("floor_flag", delivered.context)
 
     def test_light_level_sends_no_development_moves(self):

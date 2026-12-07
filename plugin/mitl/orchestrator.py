@@ -21,6 +21,11 @@ LIVE_STATES = ("open", "closing", "delegated")
 RECENT_UNASSIGNED = 10
 
 
+def _sentence_tail(text: str) -> str:
+    starts_acronym = len(text) > 1 and text[1].isupper()
+    return text if starts_acronym or not text else text[0].lower() + text[1:]
+
+
 @dataclass(frozen=True)
 class SteerResult:
     context: str
@@ -245,7 +250,7 @@ class Orchestrator:
             if floor["status"] not in steward.FLOOR_BAD or criterion is None:
                 continue
             text = (f"Before this work goes out, tell the person plainly that one required check is not met yet: "
-                    f"{criterion['what'][0].lower() + criterion['what'][1:]}.")
+                    f"{_sentence_tail(criterion['what'])}.")
             if "floor_flag:" + text in flagged:
                 continue
             store.enqueue(Move(id=new_id("mv"), session=store.key, trace_id=trace.id, kind="floor", practice="floor_flag",
