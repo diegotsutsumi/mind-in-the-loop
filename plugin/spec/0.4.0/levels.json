@@ -1,0 +1,10 @@
+{
+  "levels": {
+    "light": {"what": "The only moves sent are flags for procedural floors at risk. The observer still reads every trace and updates the record.", "development_moves_per_trace": 0},
+    "standard": {"what": "The working agent makes one or two targeted moves per trace.", "development_moves_per_trace": 2},
+    "strong": {"what": "The full practices apply, with generate first by default.", "development_moves_per_trace": 6}
+  },
+  "order": ["light", "standard", "strong"],
+  "move_max_words": 60,
+  "note": "Per-trace limits are interim values; floor flags are exempt from them."
+}

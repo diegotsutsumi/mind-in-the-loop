@@ -1,0 +1,24 @@
+{
+  "cells": {
+    "frame.structure": ["generate_first", "incident_based_probing"],
+    "frame.language": ["self_explanation", "press_for_clarification", "refine_vague_terms"],
+    "frame.argument": ["structured_critique"],
+    "reason.structure": ["self_explanation"],
+    "reason.language": ["conceptual_inquiry", "press_for_clarification"],
+    "reason.argument": ["structured_critique", "cognitive_forcing"],
+    "judge.structure": ["cognitive_forcing"],
+    "judge.language": ["press_for_clarification", "contrasting_cases"],
+    "judge.argument": ["cognitive_forcing", "consider_the_opposite", "track_judgments"],
+    "decide.structure": ["cognitive_forcing"],
+    "decide.language": ["revoicing", "contrasting_cases", "keep_person_terms"],
+    "decide.argument": ["structured_critique"],
+    "create.structure": ["generate_first", "desirable_difficulty"],
+    "create.language": ["comparison_for_abstraction"],
+    "create.argument": ["structured_critique"],
+    "create.novelty": ["generate_first", "offer_distant_material", "ask_what_makes_it_different"],
+    "monitor.structure": ["reflection_on_action"],
+    "monitor.language": ["name_thinking_moves"],
+    "monitor.argument": ["reflection_on_action", "consider_the_opposite"]
+  },
+  "at_any_cell": ["reflection_on_action", "check_uptake_later", "practice_then_fading", "desirable_difficulty"]
+}

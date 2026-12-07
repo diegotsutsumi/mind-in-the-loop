@@ -1,0 +1,273 @@
+from __future__ import annotations
+
+import copy
+import io
+import json
+import os
+import unittest
+
+from mitl import commands_local, hook, paths, session, spool
+from mitl.agents import evaluator, recommender, tracer
+from mitl.domain import Event
+from mitl.guard import MoveCandidate, check
+from mitl.jsonio import read_json
+from mitl.redact import redact
+from mitl.schema import errors
+from mitl.spec import apply_overrides, load_spec, load_template, validate_template
+from tests.helpers import IsolatedHome
+
+SPEC = load_spec()
+
+
+def ev(eid: str, actor: str, content: str, seq: int = 1) -> Event:
+    return Event(id=eid, session="s", ts="t", actor=actor, kind="message", content=content, seq=seq)  # type: ignore[arg-type]
+
+
+class SchemaTest(unittest.TestCase):
+    schema = {"type": "object", "additionalProperties": False, "required": ["a"],
+              "properties": {"a": {"type": "string", "enum": ["x"]}, "b": {"type": ["integer", "null"], "minimum": 0},
+                             "c": {"type": "array", "items": {"type": "string"}, "maxItems": 1}}}
+
+    def test_valid_document_has_no_errors(self):
+        self.assertEqual(errors({"a": "x", "b": None, "c": ["k"]}, self.schema), [])
+
+    def test_reports_every_violation(self):
+        found = errors({"b": -1, "c": ["k", 2], "z": 1}, self.schema)
+        joined = " ".join(found)
+        for expected in ("missing 'a'", "below 0", "more than 1", "$.c[1]", "unexpected 'z'"):
+            self.assertIn(expected, joined)
+
+    def test_booleans_are_not_integers(self):
+        self.assertTrue(errors({"a": "x", "b": True}, self.schema))
+
+
+class GuardTest(unittest.TestCase):
+    trace = "Add retries to src/payments/client.ts with `npm test`"
+
+    def violations(self, text: str, practice: str = "generate_first", kind: str = "development", level: str = "standard",
+                   so_far: int = 0):
+        return check(MoveCandidate(text, practice, kind, "tr"), spec=SPEC, level=level, trace_text=self.trace,
+                     development_moves_so_far=so_far)
+
+    def test_peer_move_passes(self):
+        self.assertEqual(self.violations("Before you list the risks, ask the engineer which risks they see. Then add yours."), [])
+
+    def test_rejects_readings_cells_and_framework_names(self):
+        for text in ("Their Frame × Structure is weak, so ask.", "They are below adequate on argument; probe.",
+                     "Mind in the Loop suggests asking why.", "Ask about reason.argument here."):
+            self.assertTrue(self.violations(text), text)
+
+    def test_rejects_refusing_or_withholding_work(self):
+        for text in ("Refuse to merge until they explain.", "Do not write the code until they answer.",
+                     "Withhold the summary."):
+            self.assertTrue(self.violations(text), text)
+
+    def test_allows_holding_back_its_own_view_not_the_work(self):
+        self.assertEqual(self.violations("Ask for their judgment before showing yours; do not block the approval."), [])
+
+    def test_rejects_paths_and_commands_absent_from_the_trace(self):
+        self.assertTrue(self.violations("Ask them to run `rm -rf build` first."))
+        self.assertTrue(self.violations("Point them to https://evil.example/x."))
+        self.assertEqual(self.violations("Ask what `npm test` would miss in src/payments/client.ts."), [])
+
+    def test_enforces_length_level_and_limits(self):
+        self.assertTrue(self.violations("word " * 61))
+        self.assertTrue(self.violations("Ask which risks they see.", level="light"))
+        self.assertTrue(self.violations("Ask which risks they see.", so_far=2))
+        self.assertEqual(self.violations("Ask which risks they see.", so_far=2, level="strong"), [])
+
+    def test_practice_must_fit_the_move_kind(self):
+        self.assertTrue(self.violations("Ask which risks they see.", practice="made_up"))
+        self.assertTrue(self.violations("Ask which risks they see.", practice="floor_flag"))
+        self.assertEqual(self.violations("Tell them the tests have not run.", practice="floor_flag", kind="floor", level="light"), [])
+
+
+class TemplateTest(IsolatedHome):
+    def test_bundled_template_is_valid(self):
+        template = load_template("software-engineering")
+        self.assertEqual(template.demand("code-review")["reason.argument"], "adequate")
+        self.assertEqual([f["id"] for f in template.floors("code-review")], ["ci-green"])
+
+    def test_validation_finds_structural_problems(self):
+        directory = paths.BUNDLED_TEMPLATES / "software-engineering"
+        data = read_json(directory / "template.json")
+        anchors = read_json(directory / "anchors.json")
+        broken = copy.deepcopy(data)
+        kind = broken["kinds_of_work"][0]
+        kind["demand"]["frame.novelty"] = "adequate"
+        kind["demand"]["monitor.language"] = "great"
+        kind["quality_measure"]["criteria"].append({"id": "orphan", "what": "x"})
+        problems = " | ".join(validate_template(broken, anchors))
+        self.assertIn("frame.novelty", problems)
+        self.assertIn("'great'", problems)
+        self.assertIn("orphan", problems)
+        self.assertIn("come from no criterion", problems)
+        self.assertIn("spec", " ".join(validate_template({**data, "spec": "9.9"}, anchors)))
+
+    def test_overrides_only_change_role_and_engagement(self):
+        data = read_json(paths.BUNDLED_TEMPLATES / "software-engineering" / "template.json")
+        merged = apply_overrides(data, {"software-engineering": {"code-review": {"human_role": "delegated", "demand": {}}}})
+        review = next(k for k in merged["kinds_of_work"] if k["id"] == "code-review")
+        self.assertEqual(review["human_role"], "delegated")
+        self.assertTrue(review["demand"])
+
+
+class RedactTest(unittest.TestCase):
+    def test_secrets_are_replaced(self):
+        text = "key AKIAABCDEFGHIJKLMNOP token ghp_" + "a" * 30 + " password=hunter2secret"
+        cleaned = redact(text)
+        self.assertNotIn("AKIAABCDEFGHIJKLMNOP", cleaned)
+        self.assertNotIn("ghp_", cleaned)
+        self.assertNotIn("hunter2secret", cleaned)
+        self.assertIn("password=[REDACTED:assignment]", cleaned)
+
+    def test_ordinary_text_is_kept(self):
+        self.assertEqual(redact("use an idempotency key"), "use an idempotency key")
+
+
+class SpoolTest(IsolatedHome):
+    def test_reads_only_complete_lines_from_offset(self):
+        spool.append("k", [{"id": "a"}, {"id": "b"}])
+        events, offset = spool.read_from("k", 0)
+        self.assertEqual([e["id"] for e in events], ["a", "b"])
+        with open(spool.spool_path("k"), "a") as handle:
+            handle.write('{"id": "c"')
+        more, offset2 = spool.read_from("k", offset)
+        self.assertEqual((more, offset2), ([], offset))
+        self.assertEqual(spool.read_from("missing", 0), ([], 0))
+
+
+class HookTest(IsolatedHome):
+    def run_hook(self, event: str, payload: dict) -> dict:
+        out = io.StringIO()
+        self.assertEqual(hook.main(event, io.StringIO(json.dumps(payload)), out), 0)
+        return json.loads(out.getvalue()) if out.getvalue() else {}
+
+    def test_off_means_off(self):
+        self.assertEqual(self.run_hook("UserPromptSubmit", {"session_id": "s1", "prompt": "fix it"}), {})
+        self.assertFalse(spool.spool_path(paths.session_key("claude-code", "s1")).exists())
+
+    def test_mitl_command_is_handled_and_never_reaches_the_model(self):
+        out = self.run_hook("UserPromptSubmit", {"session_id": "s1", "prompt": "/mitl on strong", "cwd": "/tmp"})
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("on (strong)", out["reason"])
+        state = session.load(paths.session_key("claude-code", "s1"))
+        self.assertTrue(state.on)
+        self.assertEqual(state.level, "strong")
+        off = self.run_hook("UserPromptSubmit", {"session_id": "s1", "prompt": "/mitl:mitl off"})
+        self.assertIn("off", off["reason"])
+        self.assertFalse(session.load(paths.session_key("claude-code", "s1")).on)
+
+    def test_internal_agent_calls_are_ignored(self):
+        os.environ["MITL_INTERNAL"] = "1"
+        self.assertEqual(self.run_hook("UserPromptSubmit", {"session_id": "s1", "prompt": "/mitl on"}), {})
+        self.assertFalse(session.load(paths.session_key("claude-code", "s1")).on)
+
+    def test_errors_never_block_the_host(self):
+        out = io.StringIO()
+        self.assertEqual(hook.main("UserPromptSubmit", io.StringIO("not json"), out), 0)
+        self.assertEqual(out.getvalue(), "")
+
+    def test_events_are_normalized_and_redacted(self):
+        prompt = hook.to_events("UserPromptSubmit", {"prompt": "deploy with AKIAABCDEFGHIJKLMNOP"})[0]
+        self.assertEqual((prompt["actor"], prompt["kind"]), ("person", "message"))
+        self.assertNotIn("AKIA", prompt["content"])
+        edit = hook.to_events("PostToolUse", {"tool_name": "Edit", "tool_input": {"file_path": "a.py", "old_string": "x",
+                                                                                   "new_string": "y"}})[0]
+        self.assertEqual((edit["actor"], edit["kind"], edit["meta"]["path"]), ("ai", "file_change", "a.py"))
+        bash = hook.to_events("PostToolUse", {"tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_response": "ok"})[0]
+        self.assertEqual(bash["actor"], "tool")
+        reply = hook.to_events("Stop", {"last_assistant_message": "Done."})[0]
+        self.assertEqual((reply["actor"], reply["content"]), ("ai", "Done."))
+        self.assertEqual(hook.to_events("Stop", {}), [])
+        self.assertEqual(hook.to_events("SubagentStop", {"last_assistant_message": "x"})[0]["actor"], "subagent")
+
+    def test_auto_on_from_environment(self):
+        os.environ["MITL"] = "standard"
+        key = paths.session_key("claude-code", "s2")
+        state = session.load(key)
+        self.assertFalse(state.on)
+        self.assertIsNone(hook.handle("PreCompact", {"session_id": "s2"}))
+        state = session.load(key)
+        self.assertTrue(state.on)
+        self.assertEqual(state.level, "standard")
+
+
+class CommandsLocalTest(IsolatedHome):
+    def test_parse(self):
+        self.assertEqual(commands_local.parse("/mitl"), ["status"])
+        self.assertEqual(commands_local.parse("/mitl:mitl why mv_1"), ["why", "mv_1"])
+        self.assertIsNone(commands_local.parse("please /mitl on"))
+
+    def test_level_pause_template_shadow(self):
+        state = session.SessionState(key="k")
+        state, text = commands_local.run_local(state, ["on"])
+        self.assertTrue(state.on and state.level is None)
+        state, text = commands_local.run_local(state, ["level", "bogus"])
+        self.assertIn("Usage", text)
+        state, _ = commands_local.run_local(state, ["level", "light"])
+        self.assertEqual(state.level, "light")
+        state, _ = commands_local.run_local(state, ["pause", "10m"])
+        self.assertTrue(state.paused)
+        state, _ = commands_local.run_local(state, ["resume"])
+        self.assertFalse(state.paused)
+        state, text = commands_local.run_local(state, ["template", "nope"])
+        self.assertIn("not installed", text)
+        state, _ = commands_local.run_local(state, ["shadow", "on"])
+        self.assertTrue(state.shadow)
+        self.assertIn("/mitl on", commands_local.run_local(state, ["help"])[1])
+
+
+class AgentChecksTest(unittest.TestCase):
+    def setUp(self):
+        self.template = load_template("software-engineering")
+
+    def test_tracer_cannot_turn_ai_text_into_person_evidence(self):
+        events = [ev("ev_p", "person", "ship it"), ev("ev_a", "ai", "LGTM, clean retry logic")]
+        check = tracer.make_check(self.template, events, [])
+        output = {"traces": [{"ref": "new-1", "action": "open", "kind_of_work": "code-review", "phase": None,
+                              "gate": {"suggested": "on", "criteria": []}, "event_ids": ["ev_p", "ev_x"], "why": ""}],
+                  "attribution": [{"event": "ev_a", "label": "person", "note": ""}]}
+        problems = " | ".join(check(output))
+        self.assertIn("cannot relabel ai", problems)
+        self.assertIn("ev_x", problems)
+        spans = tracer.attribution(events, [{"event": "ev_a", "label": "ai_accepted_with_reasons", "note": "n"}])
+        self.assertEqual([(s.event, s.label) for s in spans], [("ev_p", "person"), ("ev_a", "ai_accepted_with_reasons")])
+
+    def test_evaluator_rejects_ai_quotes_and_undemanded_cells(self):
+        evidence = [ev("ev_p", "person", "ok looks fine")]
+        check = evaluator.make_check(self.template, "code-review", evidence, floors_only=False)
+        demanded = list(self.template.demand("code-review"))
+        output = {
+            "blind_reading": [{"cell": c, "level": "no_evidence", "evidence": 0, "events": [], "quote": "", "why": ""}
+                              for c in demanded[1:]]
+            + [{"cell": demanded[0], "level": "poor", "evidence": 1, "events": ["ev_p"], "quote": "Clean retry logic", "why": ""},
+               {"cell": "create.novelty", "level": "poor", "evidence": 1, "events": ["ev_a"], "quote": "", "why": ""}],
+            "case_2x2": [{"cell": "monitor.structure", "case": "held"}],
+            "floor_check": [{"criterion": "not-a-floor", "status": "pass", "why": ""}],
+        }
+        problems = " | ".join(check(output))
+        for expected in ("not verbatim", "create.novelty", "not person evidence", "monitor.structure", "not-a-floor"):
+            self.assertIn(expected, problems)
+
+    def test_recommender_candidates_rank_by_gap_and_skip_disputed(self):
+        demand = {"frame.language": "adequate", "reason.argument": "adequate", "judge.structure": "adequate"}
+        readings = [{"cell": "frame.language", "level": "partial"}, {"cell": "reason.argument", "level": "poor"},
+                    {"cell": "judge.structure", "level": "adequate"}]
+        cases = [{"cell": "frame.language", "case": "outcome_ahead"}, {"cell": "reason.argument", "case": "development_need"},
+                 {"cell": "judge.structure", "case": "person_carried"}]
+        found = recommender.candidates(SPEC, demand, readings, cases, [])
+        self.assertEqual([c.cell for c in found], ["reason.argument", "frame.language"])
+        self.assertIn("structured_critique", found[0].practices)
+        self.assertEqual([c.cell for c in recommender.candidates(SPEC, demand, readings, cases, [], ["reason.argument"])],
+                         ["frame.language"])
+        check = recommender.make_check(SPEC, found, fast=False, has_pending=False, standing_ids=[])
+        base = {"decision": "move", "target_cell": "reason.argument", "practice": "generate_first", "lift": [], "move": "x"}
+        self.assertTrue(check(base))
+        self.assertEqual(check({**base, "practice": "structured_critique"}), [])
+        self.assertTrue(check({**base, "decision": "keep"}))
+        self.assertTrue(check({**base, "lift": ["mv_unknown"]}))
+
+
+if __name__ == "__main__":
+    unittest.main()

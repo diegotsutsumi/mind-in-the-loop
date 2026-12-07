@@ -1,0 +1,11 @@
+{
+  "definition": "Cognition is the activity by which a person, working with others and tools, frames a situation, reasons about it and acts on it, leaving an observable text trace.",
+  "operations": [
+    {"id": "frame", "name": "Frame", "what": "Decide what the situation is and what problem is worth solving"},
+    {"id": "reason", "name": "Reason", "what": "Draw conclusions: deductive, inductive, analogical, causal"},
+    {"id": "judge", "name": "Judge", "what": "Assess quality, likelihood or value"},
+    {"id": "decide", "name": "Decide", "what": "Commit to a course of action among options"},
+    {"id": "create", "name": "Create", "what": "Produce something new: an idea, a design, a solution"},
+    {"id": "monitor", "name": "Monitor", "what": "Watch and adjust one's own thinking (metacognition)"}
+  ]
+}

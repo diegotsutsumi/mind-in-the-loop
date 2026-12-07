@@ -1,0 +1,64 @@
+"""Talks to the runtime over its Unix socket, starting it when needed. Standard library only."""
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+from typing import Any, Dict, Mapping, Optional
+
+from . import paths
+
+
+class RuntimeUnavailable(Exception):
+    pass
+
+
+def request(payload: Mapping[str, Any], timeout_s: float) -> Dict[str, Any]:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(timeout_s)
+        try:
+            sock.connect(str(paths.socket_path()))
+            sock.sendall(json.dumps(payload).encode() + b"\n")
+            chunks = []
+            while True:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                if chunk.endswith(b"\n"):
+                    break
+        except (OSError, socket.timeout) as exc:
+            raise RuntimeUnavailable(str(exc)) from exc
+    if not chunks:
+        raise RuntimeUnavailable("empty response")
+    return json.loads(b"".join(chunks).decode())
+
+
+def start_runtime() -> None:
+    log_dir = paths.ensure_private_dir(paths.logs_dir())
+    with open(log_dir / "runtime.log", "ab") as log:
+        subprocess.Popen(
+            [sys.executable, "-I", str(paths.LAUNCHER), "serve"],
+            stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, close_fds=True,
+            env={k: v for k, v in os.environ.items() if k != "MITL_INTERNAL"},
+        )
+
+
+def call(payload: Mapping[str, Any], timeout_s: float, start_wait_s: float = 2.0) -> Dict[str, Any]:
+    """Send a request; if the runtime is down, start it and retry until start_wait_s runs out."""
+    try:
+        return request(payload, timeout_s)
+    except RuntimeUnavailable:
+        start_runtime()
+    deadline = time.monotonic() + start_wait_s
+    last: Optional[Exception] = None
+    while time.monotonic() < deadline:
+        time.sleep(0.1)
+        try:
+            return request(payload, timeout_s)
+        except RuntimeUnavailable as exc:
+            last = exc
+    raise RuntimeUnavailable(f"runtime did not start in {start_wait_s}s: {last}")

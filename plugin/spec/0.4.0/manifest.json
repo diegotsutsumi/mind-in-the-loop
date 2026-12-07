@@ -1,0 +1,26 @@
+{
+  "version": "0.4.0",
+  "foundations": "Mind in the Loop: Foundations, 6 Dec 2026, with the chapter Engagement as automation grows",
+  "foundations_text": "foundations.md, copied verbatim; every agent's system prompt starts with it",
+  "files": [
+    "operations.json",
+    "dimensions.json",
+    "matrix.json",
+    "gate.json",
+    "evaluation.json",
+    "markers.json",
+    "situations.json",
+    "role.json",
+    "levels.json",
+    "practices.json",
+    "coverage.json",
+    "engagement.json"
+  ],
+  "interim": [
+    "situations.json: precedence between situations",
+    "levels.json: per-trace move limits",
+    "engagement.json: zombie engagement threshold",
+    "evaluation.json: profile evidence threshold and decay",
+    "evaluation.json: uptake window"
+  ]
+}

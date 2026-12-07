@@ -1,0 +1,62 @@
+{
+  "frame.structure": {
+    "poor": "We need a cache.",
+    "adequate": "Checkout p99 is 900 ms under peak. Product needs under 300 ms; ops needs no new stateful service to page on.",
+    "superhuman": "This is the third service where a synchronous read on the hot path is the constraint. Frame it as an org-wide read-path policy, then decide checkout as its first case."
+  },
+  "frame.language": {
+    "poor": "Make it faster. / Ops messed up the deploy.",
+    "adequate": "Target: p99 under 300 ms at 2x peak load, measured at the edge. / The deploy script allowed a config push with no canary.",
+    "superhuman": "Call it 'read-your-writes within a session', not 'consistency'. That names exactly the guarantee we need and excludes the global ordering we don't."
+  },
+  "reason.structure": {
+    "poor": "Disk filled up. Also the alert was late. Also traffic spiked.",
+    "adequate": "Traffic spiked, so log volume tripled, so the disk filled, so writes failed. The alert fired late because it checks every 15 minutes.",
+    "superhuman": "This is a class: controls tuned to averages, failing on bursts. Here are the four other places in our stack where the same assumption holds, ranked by blast radius."
+  },
+  "reason.argument": {
+    "poor": "This code is fine. / It'll scale.",
+    "adequate": "The retry can double-charge under timeouts: the handler isn't idempotent and the client retries. I reproduced it with a 2 s delay. The best counter is the gateway's dedupe; it doesn't cover this route. If it did, I'd drop this.",
+    "superhuman": "Everyone will point to the dedupe cache, but it holds 60 s and our slowest retries land at 90 s. The real question is whether the client or the provider owns idempotency; only the provider can guarantee it for every caller, so that settles it."
+  },
+  "judge.structure": {
+    "poor": "LGTM.",
+    "adequate": "Design fits the module and tests cover the null case, but they mock the exact boundary the change alters, so they could not fail if it is wrong. That outweighs the clean design.",
+    "superhuman": "Correct, but it adds a second pattern for async jobs. Net code health goes down even though every line is good; this is how our codebase drifts."
+  },
+  "judge.language": {
+    "poor": "Too complex. / Not very SOLID.",
+    "adequate": "Over-engineered: a strategy interface with one implementation and no second case planned. That's speculative generality.",
+    "superhuman": "Distinguish 'speculative generality' from 'extension seam': the first costs reading time now; the second pays only where a second variant is scheduled."
+  },
+  "judge.argument": {
+    "poor": "Looks risky. / Definitely fine.",
+    "adequate": "Likely safe: the lock was short on staging. The strongest worry is that staging has 2% of prod rows. A shadow run under 5 s would settle it; over that, I'd ask for an online migration.",
+    "superhuman": "No one has mentioned that the lock also stalls the replica feeding reports. And my locking estimates ran optimistic the last two times, so I'm discounting my confidence and switching to an online migration."
+  },
+  "decide.structure": {
+    "poor": "Let's go with Kafka.",
+    "adequate": "Options: queue, outbox, sync call. Queue adds ops load; outbox needs a schema change; sync keeps the latency problem. Choose outbox.",
+    "superhuman": "Sequence the options: outbox now, because it is reversible within a sprint; it also generates the traffic data we lack to choose a queue later."
+  },
+  "decide.argument": {
+    "poor": "Approved. / Fix the alert.",
+    "adequate": "We choose outbox. The best case for the queue is independent scaling of consumers; we lose that. Reverse this if sustained load passes 5k events/s or a second consumer appears.",
+    "superhuman": "The outbox-versus-queue debate is really about who owns retries. Put that way it settles: the team that pages owns them. The objection we haven't heard yet will come from data, who'll want replay; that trigger is in the ADR."
+  },
+  "create.structure": {
+    "poor": "Use whatever the AI suggested.",
+    "adequate": "Outbox table, a relay worker and the existing inventory API, wired so the relay retries with backoff.",
+    "superhuman": "Borrow the lease pattern from our job scheduler for relay ownership: one coherent mechanism now covers relays, cron and leader election."
+  },
+  "monitor.structure": {
+    "poor": "Nothing I'd do differently.",
+    "adequate": "I restarted the pod twice before checking the disk; I anchored on the last incident, as I did in March.",
+    "superhuman": "My anchoring is worst when the dashboard looks familiar. I've added a 'what's different from last time' line to the runbook for all of us."
+  },
+  "monitor.argument": {
+    "poor": "Switches theory with no comment.",
+    "adequate": "I dropped the DNS theory because resolution times were normal. The case for keeping it was the intermittent lookup failures; they predate the incident. I'd reopen it if they line up with the error spikes.",
+    "superhuman": "I let go of DNS as soon as the error-rate shape ramped instead of stepping, though the AI kept suggesting it. No one else had checked the shape; it now comes first in our runbook."
+  }
+}

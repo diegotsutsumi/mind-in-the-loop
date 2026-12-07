@@ -1,0 +1,48 @@
+{
+  "scale": ["poor", "partial", "adequate", "superhuman"],
+  "scale_note": "Poor, Adequate and Superhuman are the shared scale. Partial sits between Poor and Adequate; templates may use it for readings or as a required level. A reading of no_evidence means the person wrote nothing that bears on the cell.",
+  "dimensions": [
+    {
+      "id": "structure",
+      "question": "How well do the ideas connect?",
+      "levels": {
+        "poor": "Single or disconnected points (SOLO unistructural or below)",
+        "adequate": "Points connected into a whole (SOLO relational)",
+        "superhuman": "Generalizes beyond the case in a way few experts reach (SOLO extended abstract)"
+      },
+      "method": "SOLO grades the structure of a written response, not its correctness: unistructural (one relevant point), multistructural (several points, not connected), relational (points connected into a whole), extended abstract (generalizes beyond the case)."
+    },
+    {
+      "id": "language",
+      "question": "How finely does the person divide the domain?",
+      "levels": {
+        "poor": "Vague terms, or terms used without grasp of their boundaries",
+        "adequate": "Precise terms for the distinctions the task needs, including the field's terms of art, used correctly",
+        "superhuman": "Sharpens or coins abstractions with clear boundaries that others adopt"
+      },
+      "method": "Conceptual precision: the term that draws the distinction that matters. Vocabulary richness is not the target. Precision and abstraction are separate axes. Growth shows as uptake: correct, unprompted use in a new situation. Borrowing the AI's words within one exchange does not count."
+    },
+    {
+      "id": "argument",
+      "question": "How well are claims justified?",
+      "levels": {
+        "poor": "Bare claims",
+        "adequate": "Claims with grounds, a warrant and a qualifier; engages the strongest opposing view and states what would change the conclusion",
+        "superhuman": "Anticipates objections others miss, reframes the disagreement so it can be settled, and updates cleanly when it should"
+      },
+      "method": "Toulmin parts: claim, grounds, warrant, qualifier, rebuttal. Plus steelmanning (stating the strongest opposing view) and updating (changing position when evidence calls for it). Truth-seeking, not winning."
+    },
+    {
+      "id": "novelty",
+      "question": "How far does the idea depart from the obvious?",
+      "only_for": "create",
+      "only_where_demanded": true,
+      "levels": {
+        "poor": "Copies the obvious or existing solution",
+        "adequate": "Departs from the obvious where it matters, and stays coherent",
+        "superhuman": "Original and effective in a way peers would not reach"
+      },
+      "method": "Read only where the domain's cognitive demand asks for it; in some domains novelty is a cost."
+    }
+  ]
+}

@@ -1,0 +1,118 @@
+{
+  "id": "software-engineering",
+  "version": "0.1.0",
+  "spec": "0.4",
+  "owners": ["mind-in-the-loop maintainers"],
+  "description": "Software engineering with a coding assistant: reviewing AI-written changes, designing services, and incident postmortems. Built from the software engineering domain test.",
+  "beneficiary": {
+    "who": "The team that owns the codebase, its users and its operators",
+    "need": "Changes and designs that improve code health and behave correctly in production"
+  },
+  "kinds_of_work": [
+    {
+      "id": "code-review",
+      "name": "Reviewing an AI-written change",
+      "match": ["review", "pull request", "PR", "merge", "approve", "diff"],
+      "deliverable": {"product": "Review verdict with comments", "rationale": "Comments carry the reviewer's reasoning"},
+      "quality_measure": {
+        "source": "Google code review standard: approve once the change definitely improves overall code health",
+        "criteria": [
+          {"id": "design-fits", "what": "Design belongs here and fits the system", "maps_to": ["judge.structure"]},
+          {"id": "functionality", "what": "Does what was intended, including edge cases and concurrency", "maps_to": ["reason.argument"]},
+          {"id": "intent-stated", "what": "Intent of the change stated precisely", "maps_to": ["frame.language"]},
+          {"id": "complexity-naming", "what": "Complexity, naming and comments are appropriate", "maps_to": ["judge.language"]},
+          {"id": "tests-meaningful", "what": "Tests would fail if the code were wrong", "maps_to": ["judge.argument"]},
+          {"id": "verdict-justified", "what": "Approve only if code health improves", "maps_to": ["decide.argument"]},
+          {"id": "ci-green", "what": "CI green, style guide followed, docs updated", "procedural": true}
+        ],
+        "later_metrics": ["change-fail-rate", "escaped-defects"]
+      },
+      "demand": {
+        "frame.language": "adequate",
+        "reason.argument": "adequate",
+        "judge.structure": "adequate",
+        "judge.language": "adequate",
+        "judge.argument": "adequate",
+        "decide.argument": "adequate"
+      },
+      "gate": "suggested_on",
+      "engagement": "standard",
+      "stakes": "Strong engagement when the change touches money, auth or data deletion",
+      "delegable": true
+    },
+    {
+      "id": "design",
+      "name": "Designing a service or architecture change",
+      "match": ["design", "architecture", "ADR", "trade-off", "scalability", "latency target"],
+      "deliverable": {"product": "Design doc and architecture decision record", "rationale": "Context, decision, consequences and what would reverse it"},
+      "quality_measure": {
+        "source": "SEI Architecture Tradeoff Analysis Method (ATAM)",
+        "criteria": [
+          {"id": "scenarios-prioritised", "what": "Business drivers turned into prioritised quality-attribute scenarios", "maps_to": ["frame.structure"]},
+          {"id": "scenarios-measurable", "what": "Scenarios stated measurably", "maps_to": ["frame.language"]},
+          {"id": "approaches-analysed", "what": "Approaches analysed against each scenario", "maps_to": ["reason.structure"]},
+          {"id": "inferences-hold", "what": "Inferences about behaviour under load or failure hold", "maps_to": ["reason.argument"]},
+          {"id": "risks-found", "what": "Risks, sensitivity points and trade-off points found", "maps_to": ["judge.structure"]},
+          {"id": "confidence-matched", "what": "Confidence in each risk matched to evidence", "maps_to": ["judge.argument"]},
+          {"id": "design-composed", "what": "Design composed from components and patterns", "maps_to": ["create.structure"]},
+          {"id": "options-related", "what": "Options and consequences related, including negative ones", "maps_to": ["decide.structure"]},
+          {"id": "rationale-reversal", "what": "Decision rationale and what would reverse it", "maps_to": ["decide.argument"]},
+          {"id": "adr-format", "what": "ADR has title, status and the team's template", "procedural": true}
+        ],
+        "later_metrics": ["scenarios-met-in-production"]
+      },
+      "demand": {
+        "frame.structure": "adequate",
+        "frame.language": "adequate",
+        "reason.structure": "adequate",
+        "reason.argument": "adequate",
+        "judge.structure": "adequate",
+        "judge.argument": "adequate",
+        "create.structure": "adequate",
+        "decide.structure": "adequate",
+        "decide.argument": "adequate"
+      },
+      "gate": "suggested_on",
+      "engagement": "strong",
+      "delegable": true
+    },
+    {
+      "id": "postmortem",
+      "name": "Incident response and postmortem",
+      "match": ["incident", "outage", "postmortem", "root cause", "on-call", "rollback"],
+      "deliverable": {"product": "Blameless postmortem: impact, actions taken, root causes, follow-up actions", "rationale": "Causal chain supported by data"},
+      "quality_measure": {
+        "source": "Google SRE postmortem review questions",
+        "criteria": [
+          {"id": "impact-complete", "what": "Impact assessment complete: who, how many, how long", "maps_to": ["frame.structure"]},
+          {"id": "blameless", "what": "Causes named in the system, not in people", "maps_to": ["frame.language"]},
+          {"id": "root-cause-deep", "what": "Contributing causes linked into a chain", "maps_to": ["reason.structure"]},
+          {"id": "links-supported", "what": "Each causal link supported by logs, metrics or a reproduction", "maps_to": ["reason.argument"]},
+          {"id": "actions-prioritised", "what": "Action plan appropriate and prioritised", "maps_to": ["decide.structure"]},
+          {"id": "actions-justified", "what": "Why these actions, and which risk is accepted", "maps_to": ["decide.argument"]},
+          {"id": "own-moves-examined", "what": "Own on-call moves examined and connected to a pattern", "maps_to": ["monitor.structure"]},
+          {"id": "changes-of-mind", "what": "Changes of mind during the incident explained", "maps_to": ["monitor.argument"]},
+          {"id": "timeline-owners", "what": "Timeline and key data collected; shared; each action has an owner", "procedural": true},
+          {"id": "rollback-verified", "what": "Any rollback or mitigation is verified before it is declared done", "procedural": true}
+        ],
+        "later_metrics": ["same-cause-recurrence", "recovery-time"]
+      },
+      "demand": {
+        "frame.structure": "adequate",
+        "frame.language": "adequate",
+        "reason.structure": "adequate",
+        "reason.argument": "adequate",
+        "decide.structure": "adequate",
+        "decide.argument": "adequate",
+        "monitor.structure": "adequate",
+        "monitor.argument": "adequate"
+      },
+      "gate": "suggested_on",
+      "engagement": "strong",
+      "phases": {"incident": "light", "postmortem": "strong"},
+      "delegable": false,
+      "not_delegable_reason": "Learning from failure is the purpose of the postmortem"
+    }
+  ],
+  "record_policy": {"keep_raw_days": 90, "publishable": true}
+}

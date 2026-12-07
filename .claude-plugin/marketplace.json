@@ -1,0 +1,14 @@
+{
+  "name": "mind-in-the-loop",
+  "owner": {
+    "name": "Diego Tsutsumi"
+  },
+  "description": "Mind in the Loop: human-AI work that delivers outcomes and develops the human mind.",
+  "plugins": [
+    {
+      "name": "mitl",
+      "source": "./plugin",
+      "description": "Mind in the Loop: deliver work and grow your thinking with AI at the same time."
+    }
+  ]
+}

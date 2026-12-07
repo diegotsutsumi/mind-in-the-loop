@@ -1,0 +1,36 @@
+{
+  "purpose": "Evaluation exists to guide the AI's next interaction with the person, not to grade them.",
+  "attribution_labels": {
+    "person": "The person wrote it",
+    "ai": "The AI wrote it, or the person pasted AI output back as their own",
+    "ai_with_person_changes": "The AI wrote it and the person changed it",
+    "ai_accepted_with_reasons": "The AI wrote it and the person accepted it with stated reasons"
+  },
+  "steps": [
+    "scope: the demand profile selects the cells to read; cells not demanded are left out",
+    "attribute: only what the person wrote, changed, or chose with stated reasons is their evidence",
+    "tag: label each contribution with the operation it performs",
+    "read_blind: place each demanded cell on the shared scale from this trace's evidence alone, with its evidence weight",
+    "reconcile: compare with the person's profile to set the next step up",
+    "outcome: assess the deliverable with the quality measure; procedural floors first",
+    "case_2x2: place each demanded cell in one of the four cases, or held",
+    "situation_and_markers: name the situation and the markers seen",
+    "uptake: settle open uptake checks",
+    "move_effect: judge whether each earlier move was taken up"
+  ],
+  "cases": {
+    "person_carried": "Good outcome, evidence meets demand",
+    "outcome_ahead": "Good outcome, evidence below demand, often because the AI carried the work",
+    "development_need": "Weak outcome, evidence below demand",
+    "beyond_cognition": "Weak outcome, evidence meets demand: missing information or a broken process",
+    "held": "Cannot be read until a floor is fixed"
+  },
+  "floor_status": ["pass", "at_risk", "fail", "unknown"],
+  "profile": {
+    "updates_from": "closed traces only",
+    "evidence_threshold": 2.0,
+    "decay_per_trace": 0.8,
+    "window": 10
+  },
+  "uptake_window_traces": 5
+}

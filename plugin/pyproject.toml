@@ -1,0 +1,19 @@
+[project]
+name = "mitl"
+version = "0.1.0"
+description = "Mind in the Loop plugin runtime"
+requires-python = ">=3.9"
+dependencies = ["duckdb==1.4.5"]
+
+[tool.ruff]
+target-version = "py39"
+line-length = 140
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "SIM", "I"]
+ignore = ["UP006", "UP007", "UP035", "UP045"]
+
+[tool.mypy]
+python_version = "3.9"
+ignore_missing_imports = true
+check_untyped_defs = true

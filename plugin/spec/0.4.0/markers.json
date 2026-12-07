@@ -1,0 +1,11 @@
+{
+  "rule": "AI use erodes the mind when it takes over generating, explaining and judging, and develops it when those stay with the person.",
+  "markers": [
+    {"id": "who_generates_first", "eroding": "AI produces; the person accepts", "enhancing": "The person attempts or frames first; the AI responds"},
+    {"id": "what_the_person_asks", "eroding": "\"Do it\", \"fix it\"", "enhancing": "\"Why\", \"how does this work\", \"what if\""},
+    {"id": "who_explains", "eroding": "The AI explains; the person reads", "enhancing": "The person explains; the AI questions and corrects"},
+    {"id": "who_judges", "eroding": "The AI's answer is accepted, more so as the AI improves", "enhancing": "The person commits a judgment before, or against, the AI's"},
+    {"id": "effort", "eroding": "All friction removed", "enhancing": "Productive struggle kept where it builds a demanded cell"},
+    {"id": "support_over_time", "eroding": "Fixed", "enhancing": "Fades as the person's profile rises"}
+  ]
+}

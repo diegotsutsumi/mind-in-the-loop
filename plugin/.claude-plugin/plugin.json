@@ -1,0 +1,7 @@
+{
+  "name": "mitl",
+  "version": "0.1.0",
+  "description": "Mind in the Loop: three background agents trace, evaluate and steer your work with Claude so you deliver the work and grow your thinking at the same time.",
+  "author": {"name": "Diego Tsutsumi"},
+  "license": "MIT"
+}
