@@ -27,7 +27,7 @@ flowchart LR
    - **re-engage:** outcomes slipped, or the work is not delegable;
    - **take back:** delegated work failed its floors.
 
-Every agent call is `claude -p`, headless and tool-less, using your existing login. Each call starts with the full Foundations text, identical for all three agents so the prompt cache shares it. After that come the agent's role core (`spec/0.4.0/prompts/*.md`) and the structured spec slices (`spec/0.4.0/*.json`).
+Every agent call is `claude -p`, headless and tool-less, using your existing login. It loads none of your settings files, so your hooks, plugins and MCP servers stay out; only the login and model keys of `~/.claude/settings.json` (`apiKeyHelper`, `awsCredentialExport`, `awsAuthRefresh`, `gcpAuthRefresh`, `env`, `modelOverrides`) are passed through `--settings`. Each call starts with the full Foundations text, identical for all three agents so the prompt cache shares it. After that come the agent's role core (`spec/0.4.0/prompts/*.md`) and the structured spec slices (`spec/0.4.0/*.json`).
 
 ## Install
 
@@ -75,6 +75,7 @@ Switch on automatically with `MITL=standard claude`, or set `"auto_on": "standar
 Everything lives in `~/.mitl` with owner-only permissions:
 - `sessions/<key>/events.duckdb` holds the raw events (append-only through the API), traces, annotations and moves.
 - `record.duckdb` holds your profile, uptake checks, kind-of-work history and proposals.
+- `run/agents/host-auth.json` holds the copy of your login and model settings that agent calls use.
 
 Claude only ever sees the preamble and the `<mitl-move>` notes, never readings or the record. Secrets matching common patterns are redacted before storage and before any model call.
 
@@ -82,7 +83,7 @@ Claude only ever sees the preamble and the `<mitl-move>` notes, never readings o
 
 ```
 python3 -m venv .venv && .venv/bin/pip install duckdb==1.4.5 ruff mypy coverage
-.venv/bin/python -m unittest discover -s tests -t .     # 51 tests; e2e starts a real runtime with a fake claude
+.venv/bin/python -m unittest discover -s tests -t .     # 59 tests; e2e starts a real runtime with a fake claude
 .venv/bin/ruff check mitl tests scripts && .venv/bin/mypy mitl
 python3 scripts/smoke_real.py --keep                    # real models, throwaway MITL_HOME
 bin/mitl template validate
