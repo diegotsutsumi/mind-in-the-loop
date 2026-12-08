@@ -88,7 +88,9 @@ python3 scripts/smoke_real.py --keep                    # real models, throwaway
 bin/mitl template validate
 ```
 
-## Where v0.1 differs from the architecture doc (for review)
+## Where v0.1 differs from the architecture doc
+
+Approved for v0.1 on 2026-12-08. Each item is tracked under the [`tech-debt` label](https://github.com/diegotsutsumi/mind-in-the-loop/issues?q=label%3Atech-debt); the full Foundations context is [#1](https://github.com/diegotsutsumi/mind-in-the-loop/issues/1) and must be addressed.
 
 | Architecture doc | v0.1 | Why |
 | --- | --- | --- |
