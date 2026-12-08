@@ -80,7 +80,11 @@ class Orchestrator:
         if self._model_slots is None:
             self._model_slots = asyncio.Semaphore(int(config.DEFAULTS["max_concurrent_model_calls"]))
         async with self._model_slots:
-            return await run_agent(self.caller, call, check)
+            try:
+                return await run_agent(self.caller, call, check)
+            except AgentFailed as exc:
+                log.warning("%s agent failed: %s", exc.agent, "; ".join(exc.problems[:5]))
+                raise
 
     def _provenance(self, agent: str, model: str, template: Template, store: SessionStore, uses: Sequence[str] = ()) -> Dict[str, Any]:
         return {"instruction": f"{agent}@{self.spec.version}", "model": model, "spec": self.spec.version,

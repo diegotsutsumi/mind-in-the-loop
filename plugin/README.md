@@ -83,7 +83,7 @@ Claude only ever sees the preamble and the `<mitl-move>` notes, never readings o
 
 ```
 python3 -m venv .venv && .venv/bin/pip install duckdb==1.4.5 ruff mypy coverage
-.venv/bin/python -m unittest discover -s tests -t .     # 59 tests; e2e starts a real runtime with a fake claude
+.venv/bin/python -m unittest discover -s tests -t .     # 60 tests; e2e starts a real runtime with a fake claude
 .venv/bin/ruff check mitl tests scripts && .venv/bin/mypy mitl
 python3 scripts/smoke_real.py --keep                    # real models, throwaway MITL_HOME
 bin/mitl template validate
