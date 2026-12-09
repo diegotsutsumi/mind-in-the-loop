@@ -167,7 +167,6 @@ class LiveSessionTest(unittest.TestCase):
         self.assertLessEqual({("attribution", "tracer"), ("cognition_reading", "evaluator"), ("decision", "recommender")},
                              annotations)
 
-    @unittest.expectedFailure
     def test_resuming_a_session_does_not_repeat_the_preamble(self):
         self.turn("Say hi.", mitl="standard", agents="/usr/bin/false")
         self.turn("Say bye.", mitl="standard", agents="/usr/bin/false")

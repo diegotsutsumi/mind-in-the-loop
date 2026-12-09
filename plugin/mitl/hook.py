@@ -91,7 +91,7 @@ def handle(event_name: str, payload: Mapping[str, Any]) -> Optional[Dict[str, An
         return None
 
     settings = config.resolve(state.cwd)
-    if event_name in ("PreCompact",) or (event_name == "SessionStart" and payload.get("source") in ("compact", "clear", "resume")):
+    if event_name in ("PreCompact",) or (event_name == "SessionStart" and payload.get("source") in ("compact", "clear")):
         state = session.save(replace(state, preamble_due=True))
     spool.append(key, to_events(event_name, payload))
 
