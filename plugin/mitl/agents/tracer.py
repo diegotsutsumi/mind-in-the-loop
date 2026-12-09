@@ -92,6 +92,7 @@ def build_call(
         for k in template.kinds
     ]
     system = spec.system(
+        "tracer",
         spec.prompt("tracer"),
         block("GATE", spec["gate"]),
         block("OPERATIONS", spec["operations"]["operations"]),
