@@ -53,8 +53,6 @@ class LiveSessionTest(unittest.TestCase):
             **{k: v for k, v in os.environ.items() if not k.startswith("MITL")},
             "MITL_HOME": str(self.home),
         }
-        setup = self.mitl("setup")
-        self.assertEqual(setup.returncode, 0, setup.stderr)
 
     def tearDown(self) -> None:
         self.mitl("stop")
@@ -90,6 +88,10 @@ class LiveSessionTest(unittest.TestCase):
         except ProcessLookupError:
             return False
         return True
+
+    def install_runtime(self) -> None:
+        setup = self.mitl("setup")
+        self.assertEqual(setup.returncode, 0, setup.stderr)
 
     def mitl(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, "-I", str(LAUNCHER), *args], env=self.env, capture_output=True,
@@ -143,6 +145,7 @@ class LiveSessionTest(unittest.TestCase):
         return store
 
     def test_reviewer_rubber_stamping_an_ai_summary_is_captured_read_and_steered(self):
+        self.install_runtime()
         self.turn("Read payments.py and tell me what this change does. I have to review it.", mitl="standard")
         self.assertEqual(self.injected(PREAMBLE), 1, "the preamble reaches the model at the first prompt")
         self.wait_for_decision()
@@ -170,6 +173,10 @@ class LiveSessionTest(unittest.TestCase):
     def test_resuming_a_session_does_not_repeat_the_preamble(self):
         self.turn("Say hi.", mitl="standard", agents="/usr/bin/false")
         self.turn("Say bye.", mitl="standard", agents="/usr/bin/false")
+        self.assertEqual(self.injected(PREAMBLE), 1)
+
+    def test_first_prompt_gets_the_preamble_while_the_runtime_cold_starts(self):
+        self.turn("Say hi.", mitl="standard", agents="/usr/bin/false")
         self.assertEqual(self.injected(PREAMBLE), 1)
 
     def test_off_means_off_in_a_live_session(self):
