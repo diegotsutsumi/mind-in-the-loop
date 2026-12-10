@@ -182,6 +182,15 @@ class HookTest(IsolatedHome):
         self.assertEqual(hook.to_events("Stop", {}), [])
         self.assertEqual(hook.to_events("SubagentStop", {"last_assistant_message": "x"})[0]["actor"], "subagent")
 
+    def test_preamble_is_due_again_only_when_the_host_drops_injected_context(self):
+        expected = {"startup": False, "resume": False, "compact": True, "clear": True}
+        for source, due in expected.items():
+            with self.subTest(source=source):
+                key = paths.session_key("claude-code", f"s-{source}")
+                session.save(session.SessionState(key=key, on=True, preamble_due=False))
+                self.assertIsNone(hook.handle("SessionStart", {"session_id": f"s-{source}", "source": source}))
+                self.assertEqual(session.load(key).preamble_due, due)
+
     def test_auto_on_from_environment(self):
         os.environ["MITL"] = "standard"
         key = paths.session_key("claude-code", "s2")
