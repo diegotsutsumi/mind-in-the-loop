@@ -17,6 +17,7 @@ from mitl.agents import evaluator, recommender, tracer
 from mitl.domain import Event
 from mitl.guard import MoveCandidate, check
 from mitl.jsonio import read_json
+from mitl.record import ProfileCell
 from mitl.redact import redact
 from mitl.schema import errors
 from mitl.spec import SpecError, apply_overrides, load_spec, load_template, validate_template
@@ -305,21 +306,82 @@ class AgentChecksTest(unittest.TestCase):
         spans = tracer.attribution(events, [{"event": "ev_a", "label": "ai_accepted_with_reasons", "note": "n"}])
         self.assertEqual([(s.event, s.label) for s in spans], [("ev_p", "person"), ("ev_a", "ai_accepted_with_reasons")])
 
-    def test_evaluator_rejects_ai_quotes_and_undemanded_cells(self):
+    def evaluator_call(self, profile=None, evidence=()):
+        return evaluator.build_call(spec=SPEC, template=self.template, kind_id="code-review", model="opus", timeout_s=60,
+                                    evidence=list(evidence), context=[], profile=profile or {}, open_uptake=[], moves=[],
+                                    disputes=[], closing=False, floors_only=False)
+
+    def compact_answer(self, readings=(), profile_notes=None):
+        demanded = list(self.template.demand("code-review"))
+        kind = self.template.kind("code-review")
+        criteria = [c["id"] for c in kind["quality_measure"]["criteria"] if not c.get("procedural")]
+        answer = {
+            "operations": [], "unread": [], "blind_reading": list(readings),
+            "reconcile": {c: f"next for {c}" for c in demanded},
+            "floor_check": {f["id"]: {"status": "unknown", "why": ""} for f in self.template.floors("code-review")},
+            "outcome_reading": {"status": "provisional", "criteria": {c: {"meets": "unknown", "why": ""} for c in criteria}},
+            "case_2x2": {c: "development_need" for c in demanded},
+            "situation": {"primary": SPEC["situations"]["situations"][0]["id"], "also": []},
+            "markers": [], "uptake": [], "move_effect": [],
+        }
+        if profile_notes is not None:
+            answer["profile_notes"] = profile_notes
+        return answer
+
+    def test_evaluator_rejects_ai_quotes_undemanded_cells_and_unknown_floors(self):
         evidence = [ev("ev_p", "person", "ok looks fine")]
+        call = self.evaluator_call(evidence=evidence)
         check = evaluator.make_check(self.template, "code-review", evidence, floors_only=False)
         demanded = list(self.template.demand("code-review"))
-        output = {
-            "blind_reading": [{"cell": c, "level": "no_evidence", "evidence": 0, "events": [], "quote": "", "why": ""}
-                              for c in demanded[1:]]
-            + [{"cell": demanded[0], "level": "poor", "evidence": 1, "events": ["ev_p"], "quote": "Clean retry logic", "why": ""},
-               {"cell": "create.novelty", "level": "poor", "evidence": 1, "events": ["ev_a"], "quote": "", "why": ""}],
-            "case_2x2": [{"cell": "monitor.structure", "case": "held"}],
-            "floor_check": [{"criterion": "not-a-floor", "status": "pass", "why": ""}],
-        }
-        problems = " | ".join(check(output))
-        for expected in ("not verbatim", "create.novelty", "not person evidence", "monitor.structure", "not-a-floor"):
+        answer = self.compact_answer([
+            {"cell": demanded[0], "level": "poor", "events": ["ev_p"], "quote": "Clean retry logic", "why": ""},
+            {"cell": demanded[1], "level": "poor", "events": ["ev_a"], "quote": "", "why": ""},
+            {"cell": demanded[1], "level": "poor", "events": ["ev_p"], "quote": "", "why": ""},
+            {"cell": "create.novelty", "level": "poor", "events": ["ev_p"], "quote": "", "why": ""},
+            {"cell": demanded[2], "level": "poor", "events": [], "quote": "", "why": ""},
+        ])
+        answer["case_2x2"]["monitor.structure"] = "held"
+        answer["floor_check"]["not-a-floor"] = {"status": "pass", "why": ""}
+        problems = " | ".join(errors(answer, call.schema) + check(answer))
+        for expected in ("not verbatim", "create.novelty", "not person evidence", "read twice", "monitor.structure",
+                         "not-a-floor", "fewer than 1 items"):
             self.assertIn(expected, problems)
+
+    def test_evaluator_answer_must_cover_every_demanded_cell_criterion_and_floor(self):
+        call = self.evaluator_call()
+        answer = self.compact_answer()
+        demanded = list(self.template.demand("code-review"))
+        del answer["reconcile"][demanded[0]]
+        del answer["case_2x2"][demanded[-1]]
+        answer["floor_check"].popitem()
+        answer["outcome_reading"]["criteria"].popitem()
+        problems = errors(answer, call.schema)
+        self.assertEqual(len(problems), 4, problems)
+        self.assertEqual(errors(self.compact_answer(), call.schema), [])
+
+    def test_evaluator_asks_for_profile_notes_only_on_cells_with_a_profile(self):
+        demanded = list(self.template.demand("code-review"))
+        self.assertNotIn("profile_notes", self.evaluator_call().schema["properties"])
+        profiled = self.evaluator_call(profile={demanded[1]: ProfileCell(demanded[1], "poor", 1.0, 1, False)})
+        self.assertEqual(profiled.schema["properties"]["profile_notes"]["required"], [demanded[1]])
+
+    def test_evaluator_answer_expands_to_every_demanded_cell_in_the_annotation_shape(self):
+        demanded = list(self.template.demand("code-review"))
+        answer = self.compact_answer(
+            [{"cell": demanded[1], "level": "partial", "events": ["ev_p", "ev_q"], "quote": "ok", "why": "w"}],
+            profile_notes={demanded[1]: "steady"},
+        )
+        full = evaluator.expand(answer, demanded)
+        self.assertEqual([r["cell"] for r in full["blind_reading"]], demanded)
+        self.assertEqual(full["blind_reading"][1], {"cell": demanded[1], "level": "partial", "evidence": 2,
+                                                    "events": ["ev_p", "ev_q"], "quote": "ok", "why": "w"})
+        self.assertEqual(full["blind_reading"][0], {"cell": demanded[0], "level": "no_evidence", "evidence": 0,
+                                                    "events": [], "quote": "", "why": ""})
+        self.assertEqual(full["reconcile"][1], {"cell": demanded[1], "next_step": f"next for {demanded[1]}", "profile_note": "steady"})
+        self.assertEqual(full["reconcile"][0]["profile_note"], "")
+        self.assertEqual(full["case_2x2"], [{"cell": c, "case": "development_need"} for c in demanded])
+        self.assertEqual({f["criterion"] for f in full["floor_check"]}, {f["id"] for f in self.template.floors("code-review")})
+        self.assertTrue(all(set(c) == {"criterion", "meets", "why"} for c in full["outcome_reading"]["criteria"]))
 
     def test_recommender_candidates_rank_by_gap_and_skip_disputed(self):
         demand = {"frame.language": "adequate", "reason.argument": "adequate", "judge.structure": "adequate"}

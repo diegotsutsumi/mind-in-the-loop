@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
 from . import SPEC_VERSION, config, session, steering, steward
@@ -76,15 +77,22 @@ class Orchestrator:
             return str(kind["phases"][trace.phase])
         return str(kind.get("engagement", "standard"))
 
-    async def _call(self, call: AgentCall, check) -> Mapping[str, Any]:
+    async def _call(self, call: AgentCall, check, settings: Mapping[str, Any], role: str) -> Mapping[str, Any]:
+        call = replace(call, effort=settings["effort"][role])
         if self._model_slots is None:
             self._model_slots = asyncio.Semaphore(int(config.DEFAULTS["max_concurrent_model_calls"]))
+        queued = time.monotonic()
         async with self._model_slots:
+            started = time.monotonic()
             try:
-                return await run_agent(self.caller, call, check)
+                output = await run_agent(self.caller, call, check)
             except AgentFailed as exc:
-                log.warning("%s agent failed: %s", exc.agent, "; ".join(exc.problems[:5]))
+                log.warning("%s agent failed after %.1fs: %s", exc.agent, time.monotonic() - started,
+                            "; ".join(exc.problems[:5]))
                 raise
+            log.info("%s agent (%s, effort %s) answered in %.1fs after %.1fs waiting for a model slot",
+                     call.agent, call.model, call.effort or "default", time.monotonic() - started, started - queued)
+            return output
 
     def _provenance(self, agent: str, model: str, template: Template, store: SessionStore, uses: Sequence[str] = ()) -> Dict[str, Any]:
         return {"instruction": f"{agent}@{self.spec.version}", "model": model, "spec": self.spec.version,
@@ -128,7 +136,7 @@ class Orchestrator:
                                  new_events=new, open_traces=open_traces, recent_by_trace=recent,
                                  earlier_ids=[e.id for e in earlier])
         try:
-            output = await self._call(call, tracer.make_check(template, new, open_traces))
+            output = await self._call(call, tracer.make_check(template, new, open_traces), settings, "tracer")
         except AgentFailed as exc:
             store.annotate(None, "error", "runner", {"agent": "tracer", "problems": exc.problems})
             return
@@ -203,10 +211,13 @@ class Orchestrator:
             moves=delivered, disputes=disputes, closing=closing, floors_only=delegated,
         )
         try:
-            output = await self._call(call, evaluator.make_check(template, str(trace.kind_of_work), evidence, delegated))
+            output = await self._call(call, evaluator.make_check(template, str(trace.kind_of_work), evidence, delegated),
+                                     settings, "evaluator")
         except AgentFailed as exc:
             store.annotate(trace.id, "error", "runner", {"agent": "evaluator", "problems": exc.problems})
             return
+        if not delegated:
+            output = evaluator.expand(output, list(demand))
 
         attribution_ids = [a.id for a in store.annotations(trace.id, ["attribution"])]
         provenance = self._provenance("evaluator", model, template, store, attribution_ids)
@@ -338,7 +349,8 @@ class Orchestrator:
         )
         try:
             output = await self._call(call, recommender.make_check(self.spec, found, fast, pending is not None,
-                                                                    [s["id"] for s in standing]))
+                                                                    [s["id"] for s in standing]),
+                                      settings, "recommender_fast" if fast else "recommender")
         except AgentFailed as exc:
             store.annotate(trace.id, "error", "runner", {"agent": "recommender", "problems": exc.problems})
             return

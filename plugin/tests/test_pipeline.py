@@ -149,6 +149,12 @@ class FullPathTest(PipelineCase):
         errors = self.store.annotations(types=["error"])
         self.assertEqual(errors[0].body["agent"], "evaluator")
 
+    def test_every_agent_call_is_timed_in_the_runtime_log(self):
+        with self.assertLogs("mitl.orchestrator", level="INFO") as logs:
+            self.turn("Summarise this PR for me.", "It adds retry with exponential backoff.")
+        timed = [line for line in logs.output if "answered in" in line]
+        self.assertEqual({line.split(":")[2].split()[0] for line in timed}, {"tracer", "evaluator", "recommender"})
+
     def test_agent_failures_are_logged_for_the_runtime_log(self):
         self.script.evaluator_fails = True
         with self.assertLogs("mitl.orchestrator", level="WARNING") as logs:
@@ -184,6 +190,13 @@ class FullPathTest(PipelineCase):
         self.script.fast_decision = "move"
         self.script.move = "Ask the engineer which test would fail if the retry double-charged."
         self.assertIn("which test would fail", self.steer(prompt="and post it").context)
+
+    def test_each_agent_runs_at_its_configured_effort(self):
+        config.update_user(lambda c: {**c, "fast_path": True, "effort": {"evaluator": "low", "recommender_fast": "medium"}})
+        self.turn("Summarise this PR.", "Summary.")
+        self.steer(prompt="ok draft an approval")
+        efforts = {(call.agent, call.effort) for call in self.caller.calls}
+        self.assertEqual(efforts, {("tracer", None), ("evaluator", "low"), ("recommender", None), ("recommender", "medium")})
 
     def test_disputed_cell_is_not_steered_until_reread(self):
         self.turn("Summarise this PR.", "Summary.")
