@@ -5,8 +5,12 @@ import copy
 import io
 import json
 import os
+import shutil
+import tempfile
 import time
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from mitl import client, commands_local, hook, paths, session, spool
 from mitl.agents import evaluator, recommender, tracer
@@ -15,7 +19,7 @@ from mitl.guard import MoveCandidate, check
 from mitl.jsonio import read_json
 from mitl.redact import redact
 from mitl.schema import errors
-from mitl.spec import apply_overrides, load_spec, load_template, validate_template
+from mitl.spec import SpecError, apply_overrides, load_spec, load_template, validate_template
 from tests.helpers import IsolatedHome
 
 SPEC = load_spec()
@@ -82,6 +86,28 @@ class GuardTest(unittest.TestCase):
         self.assertTrue(self.violations("Ask which risks they see.", practice="made_up"))
         self.assertTrue(self.violations("Ask which risks they see.", practice="floor_flag"))
         self.assertEqual(self.violations("Tell them the tests have not run.", practice="floor_flag", kind="floor", level="light"), [])
+
+
+class SpecPackTest(unittest.TestCase):
+    def test_foundations_copy_matches_the_foundations_doc(self):
+        source = Path(__file__).resolve().parents[2] / "foundations" / "Mind in the Loop Foundations.md"
+        copy = paths.spec_dir(SPEC.version) / "foundations.md"
+        self.assertEqual(copy.read_text(encoding="utf-8"), source.read_text(encoding="utf-8"),
+                         f"{copy} drifted from {source}: copy the doc and review every brief against it")
+
+    def test_every_agent_has_a_brief_shorter_than_the_foundations(self):
+        foundations = (paths.spec_dir(SPEC.version) / "foundations.md").read_text(encoding="utf-8")
+        for agent in ("tracer", "evaluator", "recommender"):
+            with self.subTest(agent=agent):
+                self.assertLess(len(SPEC.briefs[agent].split()), len(foundations.split()) // 5)
+
+    def test_a_missing_brief_is_reported_when_the_pack_loads(self):
+        with tempfile.TemporaryDirectory() as root:
+            shutil.copytree(paths.spec_dir(SPEC.version), Path(root) / "9.9.9")
+            (Path(root) / "9.9.9" / "briefs" / "evaluator.md").unlink()
+            with mock.patch("mitl.paths.spec_dir", lambda version: Path(root) / version), \
+                    self.assertRaisesRegex(SpecError, "briefs/evaluator.md"):
+                load_spec("9.9.9")
 
 
 class TemplateTest(IsolatedHome):
