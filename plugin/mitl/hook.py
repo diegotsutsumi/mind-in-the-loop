@@ -91,14 +91,16 @@ def handle(event_name: str, payload: Mapping[str, Any]) -> Optional[Dict[str, An
         return None
 
     settings = config.resolve(state.cwd)
-    if event_name in ("PreCompact",) or (event_name == "SessionStart" and payload.get("source") in ("compact", "clear", "resume")):
+    if event_name in ("PreCompact",) or (event_name == "SessionStart" and payload.get("source") in ("compact", "clear")):
         state = session.save(replace(state, preamble_due=True))
     spool.append(key, to_events(event_name, payload))
+    if event_name == "SessionStart":
+        client.warm()
 
     if event_name == "UserPromptSubmit":
         budget = int(settings["budgets_ms"]["prompt"])
         reply = client.call({"op": "steer", "session": key, "point": "prompt", "prompt": payload.get("prompt"),
-                             "budget_ms": budget}, timeout_s=budget / 1000 + 1.5)
+                             "budget_ms": budget}, timeout_s=budget / 1000 + 1.5, start_wait_s=budget / 1000)
         output: Dict[str, Any] = _context(event_name, reply["context"]) if reply.get("context") else {}
         if reply.get("notices"):
             output["systemMessage"] = "\n".join(reply["notices"])

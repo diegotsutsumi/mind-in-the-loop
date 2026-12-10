@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import contextlib
 import copy
 import io
 import json
 import os
+import time
 import unittest
 
-from mitl import commands_local, hook, paths, session, spool
+from mitl import client, commands_local, hook, paths, session, spool
 from mitl.agents import evaluator, recommender, tracer
 from mitl.domain import Event
 from mitl.guard import MoveCandidate, check
@@ -181,6 +183,49 @@ class HookTest(IsolatedHome):
         self.assertEqual((reply["actor"], reply["content"]), ("ai", "Done."))
         self.assertEqual(hook.to_events("Stop", {}), [])
         self.assertEqual(hook.to_events("SubagentStop", {"last_assistant_message": "x"})[0]["actor"], "subagent")
+
+    def test_preamble_is_due_again_only_when_the_host_drops_injected_context(self):
+        expected = {"startup": False, "resume": False, "compact": True, "clear": True}
+        try:
+            for source, due in expected.items():
+                with self.subTest(source=source):
+                    key = paths.session_key("claude-code", f"s-{source}")
+                    session.save(session.SessionState(key=key, on=True, preamble_due=False))
+                    self.assertIsNone(hook.handle("SessionStart", {"session_id": f"s-{source}", "source": source}))
+                    self.assertEqual(session.load(key).preamble_due, due)
+        finally:
+            self.stop_runtime()
+
+    def test_session_start_warms_the_runtime_only_when_on(self):
+        session.save(session.SessionState(key=paths.session_key("claude-code", "off"), updated=1.0))
+        self.assertIsNone(hook.handle("SessionStart", {"session_id": "off", "source": "startup"}))
+        self.assertFalse(self.runtime_answers(within_s=3.0))
+        session.save(session.SessionState(key=paths.session_key("claude-code", "on"), on=True))
+        try:
+            started = time.monotonic()
+            self.assertIsNone(hook.handle("SessionStart", {"session_id": "on", "source": "startup"}))
+            self.assertLess(time.monotonic() - started, 1.0, "the hook does not wait for the runtime")
+            self.assertTrue(self.runtime_answers(within_s=15.0))
+        finally:
+            self.stop_runtime()
+
+    def runtime_answers(self, within_s: float) -> bool:
+        deadline = time.monotonic() + within_s
+        while time.monotonic() < deadline:
+            try:
+                return client.request({"op": "ping"}, timeout_s=1.0) is not None
+            except client.RuntimeUnavailable:
+                time.sleep(0.2)
+        return False
+
+    def stop_runtime(self) -> None:
+        if not self.runtime_answers(within_s=15.0):
+            return
+        with contextlib.suppress(client.RuntimeUnavailable):
+            client.request({"op": "shutdown"}, timeout_s=5.0)
+        deadline = time.monotonic() + 15
+        while paths.socket_path().exists() and time.monotonic() < deadline:
+            time.sleep(0.2)
 
     def test_auto_on_from_environment(self):
         os.environ["MITL"] = "standard"
