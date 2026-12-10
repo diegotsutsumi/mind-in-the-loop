@@ -51,25 +51,29 @@ class Script:
         if "outcome_ok" in call.schema["properties"]:
             return {"floor_check": floor_check, "outcome_ok": self.floor_status == "pass", "why": "scripted"}
         demand = [d["cell"] for d in _block(call.prompt, "DEMAND")]
+        criteria = [c["id"] for c in _block(call.prompt, "CRITERIA")]
         evidence = _block(call.prompt, "EVIDENCE")
         first = evidence[0] if evidence else None
-        readings = [{"cell": c, "level": "no_evidence", "evidence": 0, "events": [], "quote": "", "why": ""} for c in demand]
-        if first and "decide.argument" in demand:
-            readings[demand.index("decide.argument")] = {"cell": "decide.argument", "level": "poor", "evidence": 1,
-                                                         "events": [first["id"]], "quote": first["content"][:20], "why": "bare"}
-        return {
+        readings = ([{"cell": "decide.argument", "level": "poor", "events": [first["id"]], "quote": first["content"][:20],
+                      "why": "bare"}] if first and "decide.argument" in demand else [])
+        output = {
             "operations": [{"event": first["id"], "ops": ["decide"]}] if first else [],
             "unread": [{"op": "frame", "why": "the AI framed it"}],
             "blind_reading": readings,
-            "reconcile": [{"cell": c, "next_step": "state one reason tied to a criterion", "profile_note": ""} for c in demand],
-            "floor_check": floor_check,
-            "outcome_reading": {"status": "provisional", "criteria": [{"criterion": "functionality", "meets": self.outcome, "why": ""}]},
-            "case_2x2": [{"cell": c, "case": "outcome_ahead" if self.outcome == "yes" else "development_need"} for c in demand],
+            "reconcile": {c: "state one reason tied to a criterion" for c in demand},
+            "floor_check": {f["criterion"]: {"status": f["status"], "why": f["why"]} for f in floor_check},
+            "outcome_reading": {"status": "provisional",
+                                "criteria": {c: {"meets": self.outcome if c == "functionality" else "unknown", "why": ""}
+                                             for c in criteria}},
+            "case_2x2": {c: "outcome_ahead" if self.outcome == "yes" else "development_need" for c in demand},
             "situation": {"primary": self.situation, "also": []},
             "markers": [{"marker": "who_judges", "pole": "eroding", "event": first["id"] if first else ""}],
             "uptake": [{"term": "idempotent", "status": "introduced"}],
             "move_effect": [],
         }
+        if "profile_notes" in call.schema["properties"]:
+            output["profile_notes"] = {c: "" for c in call.schema["properties"]["profile_notes"]["required"]}
+        return output
 
     def recommender(self, call: AgentCall) -> Mapping[str, Any]:
         candidates = _block(call.prompt, "CANDIDATES")

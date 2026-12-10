@@ -23,47 +23,85 @@ def _arr(items: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 _STR = {"type": "string"}
+FLOOR_STATUS = ["pass", "at_risk", "fail", "unknown"]
 _FLOORS = _arr(_obj(["criterion", "status", "why"], {
-    "criterion": _STR, "status": {"type": "string", "enum": ["pass", "at_risk", "fail", "unknown"]}, "why": _STR,
+    "criterion": _STR, "status": {"type": "string", "enum": FLOOR_STATUS}, "why": _STR,
 }))
 
 
-def schema(situations: Sequence[str], markers: Sequence[str]) -> Dict[str, Any]:
-    return _obj(
-        ["operations", "unread", "blind_reading", "reconcile", "floor_check", "outcome_reading", "case_2x2",
-         "situation", "markers", "uptake", "move_effect"],
-        {
-            "operations": _arr(_obj(["event", "ops"], {"event": _STR, "ops": _arr({"type": "string", "enum": OPS})})),
-            "unread": _arr(_obj(["op", "why"], {"op": {"type": "string", "enum": OPS}, "why": _STR})),
-            "blind_reading": _arr(_obj(["cell", "level", "evidence", "events", "quote", "why"], {
-                "cell": _STR, "level": {"type": "string", "enum": LEVELS}, "evidence": {"type": "integer", "minimum": 0},
-                "events": _arr(_STR), "quote": _STR, "why": _STR,
+def _keyed(keys: Sequence[str], value: Mapping[str, Any]) -> Dict[str, Any]:
+    return _obj(keys, {key: dict(value) for key in keys})
+
+
+def schema(
+    *,
+    cells: Sequence[str],
+    profiled: Sequence[str],
+    criteria: Sequence[str],
+    floors: Sequence[str],
+    situations: Sequence[str],
+    markers: Sequence[str],
+) -> Dict[str, Any]:
+    """The model's compact answer: detail only for cells with evidence, per-cell fields keyed by cell id."""
+    properties: Dict[str, Any] = {
+        "operations": _arr(_obj(["event", "ops"], {"event": _STR, "ops": _arr({"type": "string", "enum": OPS})})),
+        "unread": _arr(_obj(["op", "why"], {"op": {"type": "string", "enum": OPS}, "why": _STR})),
+        "blind_reading": _arr(_obj(["cell", "level", "events", "quote", "why"], {
+            "cell": {"type": "string", "enum": list(cells)},
+            "level": {"type": "string", "enum": LEVELS[1:]},
+            "events": {"type": "array", "items": _STR, "minItems": 1}, "quote": _STR, "why": _STR,
+        })),
+        "reconcile": _keyed(cells, _STR),
+    }
+    if profiled:
+        properties["profile_notes"] = _keyed(profiled, _STR)
+    properties.update({
+        "floor_check": _keyed(floors, _obj(["status", "why"], {"status": {"type": "string", "enum": FLOOR_STATUS}, "why": _STR})),
+        "outcome_reading": _obj(["status", "criteria"], {
+            "status": {"type": "string", "enum": ["provisional", "final"]},
+            "criteria": _keyed(criteria, _obj(["meets", "why"], {
+                "meets": {"type": "string", "enum": ["yes", "partial", "no", "unknown"]}, "why": _STR,
             })),
-            "reconcile": _arr(_obj(["cell", "next_step", "profile_note"], {"cell": _STR, "next_step": _STR, "profile_note": _STR})),
-            "floor_check": _FLOORS,
-            "outcome_reading": _obj(["status", "criteria"], {
-                "status": {"type": "string", "enum": ["provisional", "final"]},
-                "criteria": _arr(_obj(["criterion", "meets", "why"], {
-                    "criterion": _STR, "meets": {"type": "string", "enum": ["yes", "partial", "no", "unknown"]}, "why": _STR,
-                })),
-            }),
-            "case_2x2": _arr(_obj(["cell", "case"], {"cell": _STR, "case": {"type": "string", "enum": CASES}})),
-            "situation": _obj(["primary", "also"], {
-                "primary": {"type": "string", "enum": list(situations)},
-                "also": _arr({"type": "string", "enum": list(situations)}),
-            }),
-            "markers": _arr(_obj(["marker", "pole", "event"], {
-                "marker": {"type": "string", "enum": list(markers)},
-                "pole": {"type": "string", "enum": ["eroding", "enhancing"]}, "event": _STR,
-            })),
-            "uptake": _arr(_obj(["term", "status"], {
-                "term": _STR, "status": {"type": "string", "enum": ["introduced", "seen", "not_seen"]},
-            })),
-            "move_effect": _arr(_obj(["move", "taken_up", "why"], {
-                "move": _STR, "taken_up": {"type": "string", "enum": ["yes", "no", "unclear"]}, "why": _STR,
-            })),
-        },
-    )
+        }),
+        "case_2x2": _keyed(cells, {"type": "string", "enum": CASES}),
+        "situation": _obj(["primary", "also"], {
+            "primary": {"type": "string", "enum": list(situations)},
+            "also": _arr({"type": "string", "enum": list(situations)}),
+        }),
+        "markers": _arr(_obj(["marker", "pole", "event"], {
+            "marker": {"type": "string", "enum": list(markers)},
+            "pole": {"type": "string", "enum": ["eroding", "enhancing"]}, "event": _STR,
+        })),
+        "uptake": _arr(_obj(["term", "status"], {
+            "term": _STR, "status": {"type": "string", "enum": ["introduced", "seen", "not_seen"]},
+        })),
+        "move_effect": _arr(_obj(["move", "taken_up", "why"], {
+            "move": _STR, "taken_up": {"type": "string", "enum": ["yes", "no", "unclear"]}, "why": _STR,
+        })),
+    })
+    return _obj(list(properties), properties)
+
+
+def expand(output: Mapping[str, Any], cells: Sequence[str]) -> Dict[str, Any]:
+    """The compact answer in the annotation shape: every demanded cell present, silent cells as no_evidence."""
+    read = {r["cell"]: r for r in output["blind_reading"]}
+    notes = output.get("profile_notes", {})
+    return {
+        **output,
+        "blind_reading": [
+            {"cell": cell, "level": read[cell]["level"], "evidence": len(read[cell]["events"]), "events": read[cell]["events"],
+             "quote": read[cell]["quote"], "why": read[cell]["why"]}
+            if cell in read else
+            {"cell": cell, "level": LEVELS[0], "evidence": 0, "events": [], "quote": "", "why": ""}
+            for cell in cells
+        ],
+        "reconcile": [{"cell": cell, "next_step": output["reconcile"][cell], "profile_note": notes.get(cell, "")} for cell in cells],
+        "floor_check": [{"criterion": floor, **verdict} for floor, verdict in output["floor_check"].items()],
+        "outcome_reading": {"status": output["outcome_reading"]["status"],
+                            "criteria": [{"criterion": criterion, **verdict}
+                                         for criterion, verdict in output["outcome_reading"]["criteria"].items()]},
+        "case_2x2": [{"cell": cell, "case": output["case_2x2"][cell]} for cell in cells],
+    }
 
 
 FLOORS_ONLY_SCHEMA = _obj(["floor_check", "outcome_ok", "why"], {"floor_check": _FLOORS, "outcome_ok": {"type": "boolean"}, "why": _STR})
@@ -144,9 +182,11 @@ def build_call(
         block("EVIDENCE", [render_event(e, 3000) for e in evidence]),
         block("CONTEXT_NOT_EVIDENCE", trace_events),
     ])
-    return AgentCall("evaluator", model, system, prompt,
-                     schema([s["id"] for s in spec["situations"]["situations"]], [m["id"] for m in spec["markers"]["markers"]]),
-                     timeout_s)
+    return AgentCall("evaluator", model, system, prompt, schema(
+        cells=list(demand), profiled=[cell for cell in demand if cell in profile], criteria=[c["id"] for c in criteria],
+        floors=[f["id"] for f in floors], situations=[s["id"] for s in spec["situations"]["situations"]],
+        markers=[m["id"] for m in spec["markers"]["markers"]],
+    ), timeout_s)
 
 
 def make_check(template: Template, kind_id: str, evidence: Sequence[Event], floors_only: bool):
@@ -156,28 +196,26 @@ def make_check(template: Template, kind_id: str, evidence: Sequence[Event], floo
     evidence_text = [_normal(e.content) for e in evidence]
 
     def check(output: Mapping[str, Any]) -> List[str]:
-        problems = [
-            f"floor_check: '{f['criterion']}' is not a floor of this kind of work"
-            for f in output["floor_check"] if f["criterion"] not in floor_ids
-        ]
         if floors_only:
-            return problems
+            return [
+                f"floor_check: '{f['criterion']}' is not a floor of this kind of work"
+                for f in output["floor_check"] if f["criterion"] not in floor_ids
+            ]
+        problems = []
+        seen: List[str] = []
         for reading in output["blind_reading"]:
             cell = reading["cell"]
             if cell not in demand:
                 problems.append(f"blind_reading: '{cell}' is not demanded")
+            if cell in seen:
+                problems.append(f"blind_reading: '{cell}' is read twice")
+            seen.append(cell)
             stray = [e for e in reading["events"] if e not in evidence_ids]
             if stray:
                 problems.append(f"blind_reading {cell}: events {stray} are not person evidence")
             quote = _normal(reading["quote"])
             if quote and not any(quote in text for text in evidence_text):
                 problems.append(f"blind_reading {cell}: quote is not verbatim from the person's evidence")
-            if reading["level"] != "no_evidence" and not reading["events"]:
-                problems.append(f"blind_reading {cell}: a level above no_evidence needs evidence events")
-        problems.extend(f"case_2x2: '{c['cell']}' is not demanded" for c in output["case_2x2"] if c["cell"] not in demand)
-        missing = demand - {r["cell"] for r in output["blind_reading"]}
-        if missing:
-            problems.append(f"blind_reading: missing demanded cells {sorted(missing)}")
         return problems
 
     return check

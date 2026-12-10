@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from mitl.agents.runner import AgentCall, ClaudeCliCaller
+from mitl.agents.runner import AgentCall, ClaudeCliCaller, Effort
 from tests.helpers import IsolatedHome
 
 RECORDER = """\
@@ -62,8 +62,8 @@ class ClaudeCliCallerTest(IsolatedHome):
     def write_user_settings(self, text: str) -> None:
         (self.config_dir / "settings.json").write_text(text)
 
-    def call(self) -> Dict[str, Any]:
-        call = AgentCall("tracer", "haiku", "system", "prompt", {"type": "object"}, 30)
+    def call(self, effort: Optional[Effort] = None) -> Dict[str, Any]:
+        call = AgentCall("tracer", "haiku", "system", "prompt", {"type": "object"}, 30, effort)
         output = asyncio.run(ClaudeCliCaller(str(self.fake))(call))
         self.assertEqual(output, {"ok": True})
         return json.loads(self.record.read_text())
@@ -90,6 +90,10 @@ class ClaudeCliCallerTest(IsolatedHome):
         self.assertEqual(self.flag(recorded, "--tools"), "")
         self.assertIn("--strict-mcp-config", recorded["argv"])
         self.assertTrue(set(UNRELATED).isdisjoint(recorded["settings"]))
+
+    def test_effort_is_passed_only_when_set(self):
+        self.assertEqual(self.flag(self.call("low"), "--effort"), "low")
+        self.assertNotIn("--effort", self.call()["argv"])
 
     def test_credentials_never_appear_on_the_command_line_and_the_file_is_private(self):
         self.write_user_settings(json.dumps(BEDROCK_AUTH))

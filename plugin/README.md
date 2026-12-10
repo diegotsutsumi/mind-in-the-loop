@@ -27,7 +27,7 @@ flowchart LR
    - **re-engage:** outcomes slipped, or the work is not delegable;
    - **take back:** delegated work failed its floors.
 
-Every agent call is `claude -p`, headless and tool-less, using your existing login. It loads none of your settings files, so your hooks, plugins and MCP servers stay out; only the login and model keys of `~/.claude/settings.json` (`apiKeyHelper`, `awsCredentialExport`, `awsAuthRefresh`, `gcpAuthRefresh`, `env`, `modelOverrides`) are passed through `--settings`. Each call starts with that agent's brief of the Foundations (`spec/0.4.1/briefs/*.md`), then its role core (`spec/0.4.1/prompts/*.md`) and the structured spec slices (`spec/0.4.1/*.json`). No agent receives the full Foundations text.
+Every agent call is `claude -p`, headless and tool-less, using your existing login. It loads none of your settings files, so your hooks, plugins and MCP servers stay out; only the login and model keys of `~/.claude/settings.json` (`apiKeyHelper`, `awsCredentialExport`, `awsAuthRefresh`, `gcpAuthRefresh`, `env`, `modelOverrides`) are passed through `--settings`. Each call starts with that agent's brief of the Foundations (`spec/0.4.2/briefs/*.md`), then its role core (`spec/0.4.2/prompts/*.md`) and the structured spec slices (`spec/0.4.2/*.json`). No agent receives the full Foundations text.
 
 ## Install
 
@@ -69,6 +69,8 @@ Switch on automatically with `MITL=standard claude`, or set `"auto_on": "standar
  "models": {"tracer": "haiku", "evaluator": "opus", "recommender": "sonnet", "recommender_fast": "haiku"},
  "budgets_ms": {"prompt": 5000, "tool": 2000}}
 ```
+
+`effort` sets each agent's [reasoning effort](https://code.claude.com/docs/en/cli-reference) (`low`, `medium`, `high`, `xhigh`, `max`); unset agents use the model's default. Low effort roughly halves the Evaluator's time: `"effort": {"evaluator": "low"}`.
 
 ## Data and privacy
 
