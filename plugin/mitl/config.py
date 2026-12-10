@@ -20,6 +20,7 @@ DEFAULTS: Dict[str, Any] = {
         "recommender_fast": "haiku",
     },
     "model_timeout_s": {"tracer": 60, "evaluator": 180, "recommender": 60, "recommender_fast": 20},
+    "effort": {"tracer": None, "evaluator": None, "recommender": None, "recommender_fast": None},
     "max_concurrent_model_calls": 3,
     "idle_exit_s": 600,
     "overrides": {},

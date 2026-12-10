@@ -4,14 +4,15 @@ import asyncio
 import json
 import os
 import shutil
-from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, List, Mapping, Optional, Protocol
+from dataclasses import dataclass, replace
+from typing import Any, Awaitable, Callable, List, Literal, Mapping, Optional, Protocol
 
 from .. import paths
 from ..schema import errors as schema_errors
 from . import host_settings
 
 INTERNAL_ENV = "MITL_INTERNAL"
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 
 class ModelError(Exception):
@@ -33,6 +34,7 @@ class AgentCall:
     prompt: str
     schema: Mapping[str, Any]
     timeout_s: float
+    effort: Optional[Effort] = None
 
 
 class ModelCaller(Protocol):
@@ -63,6 +65,7 @@ class ClaudeCliCaller:
             "--model", call.model,
             "--system-prompt", call.system,
             "--json-schema", json.dumps(call.schema),
+            *(("--effort", call.effort) if call.effort else ()),
         ]
         process = await asyncio.create_subprocess_exec(
             *argv,
@@ -104,7 +107,7 @@ async def run_agent(caller: ModelCaller, call: AgentCall, check: SemanticCheck) 
             call.prompt + "\n\nYOUR PREVIOUS ANSWER WAS REJECTED. Fix these problems:\n- " + "\n- ".join(problems[:20])
         )
         try:
-            output = await caller(AgentCall(call.agent, call.model, call.system, prompt, call.schema, call.timeout_s))
+            output = await caller(replace(call, prompt=prompt))
         except ModelError as exc:
             problems = [str(exc)]
             continue
