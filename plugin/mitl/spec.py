@@ -18,10 +18,14 @@ class SpecError(Exception):
     """A spec pack or template is missing or invalid; the message says what to fix."""
 
 
+AGENTS = ("tracer", "evaluator", "recommender")
+
+
 @dataclass(frozen=True)
 class SpecPack:
     version: str
     files: Mapping[str, Any]
+    briefs: Mapping[str, str]
 
     def __getitem__(self, name: str) -> Any:
         return self.files[name]
@@ -36,23 +40,13 @@ class SpecPack:
     def prompt(self, agent: str) -> str:
         return (paths.spec_dir(self.version) / "prompts" / f"{agent}.md").read_text(encoding="utf-8")
 
-    @property
-    def foundations(self) -> str:
-        return _foundations_text(self.version)
-
-    def system(self, *parts: str) -> str:
-        """Every agent's system prompt starts with the same Foundations text, so the prompt cache shares it."""
+    def system(self, agent: str, *parts: str) -> str:
+        """An agent's system prompt: its brief of the Foundations, then its role core and spec slices."""
         preface = (
-            "You are one of three Mind in the Loop agents. The framework you implement is defined in full below; "
-            "your role, steps and the exact data you must use follow after it.\n\n"
-            f"<FOUNDATIONS spec=\"{self.version}\">\n{self.foundations}\n</FOUNDATIONS>"
+            "You are one of three Mind in the Loop agents. The brief below gives the part of the framework your role "
+            "needs; your role, steps and the exact data you must use follow after it."
         )
-        return "\n\n".join((preface, *parts))
-
-
-@lru_cache(maxsize=4)
-def _foundations_text(version: str) -> str:
-    return (paths.spec_dir(version) / "foundations.md").read_text(encoding="utf-8")
+        return "\n\n".join((preface, f"<BRIEF agent=\"{agent}\" spec=\"{self.version}\">\n{self.briefs[agent]}\n</BRIEF>", *parts))
 
 
 @lru_cache(maxsize=4)
@@ -62,10 +56,18 @@ def load_spec(version: str = SPEC_VERSION) -> SpecPack:
     if not manifest:
         raise SpecError(f"Spec pack {version} not found at {root}; reinstall the plugin.")
     files = {name[: -len(".json")]: read_json(root / name) for name in manifest["files"]}
-    missing = [name for name, data in files.items() if data is None]
+    briefs = {agent: _read_text(root / "briefs" / f"{agent}.md") for agent in AGENTS}
+    missing = [name for name, data in files.items() if data is None] + [f"briefs/{a}.md" for a, b in briefs.items() if b is None]
     if missing:
         raise SpecError(f"Spec pack {version} is missing {', '.join(missing)}; reinstall the plugin.")
-    return SpecPack(version=version, files=files)
+    return SpecPack(version=version, files=files, briefs={agent: str(brief) for agent, brief in briefs.items()})
+
+
+def _read_text(path: Path) -> Optional[str]:
+    try:
+        return path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
 
 
 def is_cell(cell: str) -> bool:

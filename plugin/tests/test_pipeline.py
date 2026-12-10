@@ -76,13 +76,15 @@ class FullPathTest(PipelineCase):
         self.assertNotIn(MOVE, second.context)
         self.assertNotIn("Mind in the Loop is on", second.context)
 
-    def test_every_agent_sees_all_of_foundations_first_and_ai_text_is_never_evidence(self):
+    def test_each_agent_gets_only_its_own_brief_and_ai_text_is_never_evidence(self):
         self.turn("Summarise this PR for me.", "It adds retry with exponential backoff.")
-        prefixes = {call.system[:2000] for call in self.caller.calls}
-        self.assertEqual(len(prefixes), 1)
+        self.assertEqual({c.agent for c in self.caller.calls}, {"tracer", "evaluator", "recommender"})
         for call in self.caller.calls:
-            self.assertIn("## Engagement as automation grows", call.system)
-            self.assertIn("## Development practices", call.system)
+            self.assertIn(f'<BRIEF agent="{call.agent}" spec="{SPEC.version}">\n{SPEC.briefs[call.agent]}', call.system)
+            for other in {"tracer", "evaluator", "recommender"} - {call.agent}:
+                self.assertNotIn(SPEC.briefs[other], call.system)
+            self.assertNotIn("# Mind in the Loop: Foundations", call.system)
+            self.assertNotIn("## References", call.system)
         evaluation = next(c for c in self.caller.calls if c.agent == "evaluator")
         self.assertNotIn("exponential backoff", json.dumps(_block(evaluation.prompt, "EVIDENCE")))
         self.assertIn("exponential backoff", evaluation.prompt.split("<CONTEXT_NOT_EVIDENCE>", 1)[1])
