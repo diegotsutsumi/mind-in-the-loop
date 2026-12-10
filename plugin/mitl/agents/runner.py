@@ -9,6 +9,7 @@ from typing import Any, Awaitable, Callable, List, Mapping, Optional, Protocol
 
 from .. import paths
 from ..schema import errors as schema_errors
+from . import host_settings
 
 INTERNAL_ENV = "MITL_INTERNAL"
 
@@ -48,19 +49,21 @@ class ClaudeCliCaller:
         self.executable = executable or os.environ.get("MITL_CLAUDE_BIN") or shutil.which("claude") or "claude"
 
     async def __call__(self, call: AgentCall) -> Mapping[str, Any]:
+        workdir = paths.ensure_private_dir(paths.run_dir() / "agents")
+        auth = host_settings.write_auth_settings(host_settings.user_settings_path(), workdir / "host-auth.json")
         argv = [
             self.executable, "-p",
             "--output-format", "json",
             "--no-session-persistence",
             "--tools", "",
             "--setting-sources", "",
+            "--settings", str(auth),
             "--strict-mcp-config",
             "--disable-slash-commands",
             "--model", call.model,
             "--system-prompt", call.system,
             "--json-schema", json.dumps(call.schema),
         ]
-        workdir = paths.ensure_private_dir(paths.run_dir() / "agents")
         process = await asyncio.create_subprocess_exec(
             *argv,
             stdin=asyncio.subprocess.PIPE,

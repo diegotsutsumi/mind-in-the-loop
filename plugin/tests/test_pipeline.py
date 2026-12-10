@@ -147,6 +147,12 @@ class FullPathTest(PipelineCase):
         errors = self.store.annotations(types=["error"])
         self.assertEqual(errors[0].body["agent"], "evaluator")
 
+    def test_agent_failures_are_logged_for_the_runtime_log(self):
+        self.script.evaluator_fails = True
+        with self.assertLogs("mitl.orchestrator", level="WARNING") as logs:
+            self.turn("Summarise this PR.", "Summary.")
+        self.assertTrue(any("evaluator" in line for line in logs.output), logs.output)
+
     def test_guard_drops_moves_that_leak_readings(self):
         self.script.move = "Their Decide × Argument reading is poor, so ask for reasons."
         self.turn("Summarise this PR.", "Summary.")
