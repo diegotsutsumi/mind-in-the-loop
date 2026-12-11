@@ -89,6 +89,7 @@ def build_call(
     wanted = {p for c in found for p in c.practices} | set(spec["coverage"]["at_any_cell"])
     practices = [p for p in spec["practices"]["practices"] if p["id"] in wanted]
     system = spec.system(
+        "recommender",
         spec.prompt("recommender"),
         block("ROLE", spec["role"]),
         block("SITUATIONS", spec["situations"]["situations"]),

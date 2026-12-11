@@ -1,19 +1,25 @@
 from __future__ import annotations
 
+import contextlib
 import copy
 import io
 import json
 import os
+import shutil
+import tempfile
+import time
 import unittest
+from pathlib import Path
+from unittest import mock
 
-from mitl import commands_local, hook, paths, session, spool
+from mitl import client, commands_local, hook, paths, session, spool
 from mitl.agents import evaluator, recommender, tracer
 from mitl.domain import Event
 from mitl.guard import MoveCandidate, check
 from mitl.jsonio import read_json
 from mitl.redact import redact
 from mitl.schema import errors
-from mitl.spec import apply_overrides, load_spec, load_template, validate_template
+from mitl.spec import SpecError, apply_overrides, load_spec, load_template, validate_template
 from tests.helpers import IsolatedHome
 
 SPEC = load_spec()
@@ -80,6 +86,28 @@ class GuardTest(unittest.TestCase):
         self.assertTrue(self.violations("Ask which risks they see.", practice="made_up"))
         self.assertTrue(self.violations("Ask which risks they see.", practice="floor_flag"))
         self.assertEqual(self.violations("Tell them the tests have not run.", practice="floor_flag", kind="floor", level="light"), [])
+
+
+class SpecPackTest(unittest.TestCase):
+    def test_foundations_copy_matches_the_foundations_doc(self):
+        source = Path(__file__).resolve().parents[2] / "foundations" / "Mind in the Loop Foundations.md"
+        copy = paths.spec_dir(SPEC.version) / "foundations.md"
+        self.assertEqual(copy.read_text(encoding="utf-8"), source.read_text(encoding="utf-8"),
+                         f"{copy} drifted from {source}: copy the doc and review every brief against it")
+
+    def test_every_agent_has_a_brief_shorter_than_the_foundations(self):
+        foundations = (paths.spec_dir(SPEC.version) / "foundations.md").read_text(encoding="utf-8")
+        for agent in ("tracer", "evaluator", "recommender"):
+            with self.subTest(agent=agent):
+                self.assertLess(len(SPEC.briefs[agent].split()), len(foundations.split()) // 5)
+
+    def test_a_missing_brief_is_reported_when_the_pack_loads(self):
+        with tempfile.TemporaryDirectory() as root:
+            shutil.copytree(paths.spec_dir(SPEC.version), Path(root) / "9.9.9")
+            (Path(root) / "9.9.9" / "briefs" / "evaluator.md").unlink()
+            with mock.patch("mitl.paths.spec_dir", lambda version: Path(root) / version), \
+                    self.assertRaisesRegex(SpecError, "briefs/evaluator.md"):
+                load_spec("9.9.9")
 
 
 class TemplateTest(IsolatedHome):
@@ -181,6 +209,49 @@ class HookTest(IsolatedHome):
         self.assertEqual((reply["actor"], reply["content"]), ("ai", "Done."))
         self.assertEqual(hook.to_events("Stop", {}), [])
         self.assertEqual(hook.to_events("SubagentStop", {"last_assistant_message": "x"})[0]["actor"], "subagent")
+
+    def test_preamble_is_due_again_only_when_the_host_drops_injected_context(self):
+        expected = {"startup": False, "resume": False, "compact": True, "clear": True}
+        try:
+            for source, due in expected.items():
+                with self.subTest(source=source):
+                    key = paths.session_key("claude-code", f"s-{source}")
+                    session.save(session.SessionState(key=key, on=True, preamble_due=False))
+                    self.assertIsNone(hook.handle("SessionStart", {"session_id": f"s-{source}", "source": source}))
+                    self.assertEqual(session.load(key).preamble_due, due)
+        finally:
+            self.stop_runtime()
+
+    def test_session_start_warms_the_runtime_only_when_on(self):
+        session.save(session.SessionState(key=paths.session_key("claude-code", "off"), updated=1.0))
+        self.assertIsNone(hook.handle("SessionStart", {"session_id": "off", "source": "startup"}))
+        self.assertFalse(self.runtime_answers(within_s=3.0))
+        session.save(session.SessionState(key=paths.session_key("claude-code", "on"), on=True))
+        try:
+            started = time.monotonic()
+            self.assertIsNone(hook.handle("SessionStart", {"session_id": "on", "source": "startup"}))
+            self.assertLess(time.monotonic() - started, 1.0, "the hook does not wait for the runtime")
+            self.assertTrue(self.runtime_answers(within_s=15.0))
+        finally:
+            self.stop_runtime()
+
+    def runtime_answers(self, within_s: float) -> bool:
+        deadline = time.monotonic() + within_s
+        while time.monotonic() < deadline:
+            try:
+                return client.request({"op": "ping"}, timeout_s=1.0) is not None
+            except client.RuntimeUnavailable:
+                time.sleep(0.2)
+        return False
+
+    def stop_runtime(self) -> None:
+        if not self.runtime_answers(within_s=15.0):
+            return
+        with contextlib.suppress(client.RuntimeUnavailable):
+            client.request({"op": "shutdown"}, timeout_s=5.0)
+        deadline = time.monotonic() + 15
+        while paths.socket_path().exists() and time.monotonic() < deadline:
+            time.sleep(0.2)
 
     def test_auto_on_from_environment(self):
         os.environ["MITL"] = "standard"

@@ -27,7 +27,7 @@ flowchart LR
    - **re-engage:** outcomes slipped, or the work is not delegable;
    - **take back:** delegated work failed its floors.
 
-Every agent call is `claude -p`, headless and tool-less, using your existing login. It loads none of your settings files, so your hooks, plugins and MCP servers stay out; only the login and model keys of `~/.claude/settings.json` (`apiKeyHelper`, `awsCredentialExport`, `awsAuthRefresh`, `gcpAuthRefresh`, `env`, `modelOverrides`) are passed through `--settings`. Each call starts with the full Foundations text, identical for all three agents so the prompt cache shares it. After that come the agent's role core (`spec/0.4.0/prompts/*.md`) and the structured spec slices (`spec/0.4.0/*.json`).
+Every agent call is `claude -p`, headless and tool-less, using your existing login. It loads none of your settings files, so your hooks, plugins and MCP servers stay out; only the login and model keys of `~/.claude/settings.json` (`apiKeyHelper`, `awsCredentialExport`, `awsAuthRefresh`, `gcpAuthRefresh`, `env`, `modelOverrides`) are passed through `--settings`. Each call starts with that agent's brief of the Foundations (`spec/0.4.1/briefs/*.md`), then its role core (`spec/0.4.1/prompts/*.md`) and the structured spec slices (`spec/0.4.1/*.json`). No agent receives the full Foundations text.
 
 ## Install
 
@@ -92,7 +92,7 @@ bin/mitl template validate
 
 ## Where v0.1 differs from the architecture doc
 
-Approved for v0.1 on 2026-12-08. Each item is tracked under the [`tech-debt` label](https://github.com/diegotsutsumi/mind-in-the-loop/issues?q=label%3Atech-debt); the full Foundations context is [#1](https://github.com/diegotsutsumi/mind-in-the-loop/issues/1) and must be addressed.
+Approved for v0.1 on 2026-12-08. Each item is tracked under the [`tech-debt` label](https://github.com/diegotsutsumi/mind-in-the-loop/issues?q=label%3Atech-debt).
 
 | Architecture doc | v0.1 | Why |
 | --- | --- | --- |
@@ -100,7 +100,6 @@ Approved for v0.1 on 2026-12-08. Each item is tracked under the [`tech-debt` lab
 | `/mitl` output reaches the model; inspection only through `mitl ui` | The `UserPromptSubmit` hook answers `/mitl` and blocks the prompt, so nothing reaches the model | Settles the doc's first open question |
 | Events sent straight to the runtime socket | Hook appends to a per-session spool; the runtime ingests it | No event is lost while the runtime starts or restarts |
 | Storage `events.db`, unspecified engine | DuckDB; immutability enforced by the store API (DuckDB has no triggers); all reads go through the runtime because DuckDB allows one writer process | Requested |
-| Agents get spec slices only | Full Foundations text first, then role core and slices | Every agent knows the whole framework; shared prefix keeps it cached |
 | No component for engagement over time | Steward (code), `proposal` annotation, `human_role` and `delegable` in templates | Foundations chapter "Engagement as automation grows" |
 | `PreToolUse` floor flags before commits | Floor flags at the next `PostToolUse` or prompt | `additionalContext` on `PreToolUse` is not documented |
 | Encryption at rest, `mitl ui`, `mitl watch`, template test runner, Kiro and ACP adapters, Strong-level `Stop` continuation | Not yet | Later rollout steps |

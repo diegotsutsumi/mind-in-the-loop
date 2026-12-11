@@ -47,6 +47,14 @@ def start_runtime() -> None:
         )
 
 
+def warm() -> None:
+    """Start the runtime if it does not answer, without waiting for it."""
+    try:
+        request({"op": "ping"}, timeout_s=0.5)
+    except RuntimeUnavailable:
+        start_runtime()
+
+
 def call(payload: Mapping[str, Any], timeout_s: float, start_wait_s: float = 2.0) -> Dict[str, Any]:
     """Send a request; if the runtime is down, start it and retry until start_wait_s runs out."""
     try:

@@ -531,7 +531,11 @@ The Foundations doc is turned into agent instructions once per release, by maint
 1. **Extract.** Each table and definition in Foundations becomes a data file. An LLM can draft the extraction, but a maintainer reviews every file against the doc in a pull request.
 2. **Fill the gaps.** Decisions the doc leaves open get an explicit interim value, marked as such: situation precedence, uptake time span, move rate limits.
 3. **Move hard rules into code.** Anything that must always hold is enforced by the runner or the guard, not stated only in a prompt (table below).
-4. **Write role cores.** One short instruction per agent: its job, its steps in order, what it must not do, and its output schema. Each stays under about 600 words; the detail lives in the data files.
+4. **Write briefs and role cores.** Each agent gets two hand-written texts:
+   - **Brief:** the Foundations context its role needs, under about 1,000 words. It covers why the framework exists, the concepts the agent applies, and the reasoning behind its boundaries.
+   - **Role core:** its job, its steps in order, what it must not do, and its output schema, under about 600 words.
+
+   No agent receives the Foundations text itself, and the detail lives in the data files. A test fails when the pack's copy of Foundations drifts from the doc, and each brief is then reviewed against the new text. See [ADR 0001](docs/adr/0001-agent-foundations-briefs.md).
 5. **Build golden tests.** The Foundations code review example and the software engineering and law domain tests become expected annotated traces.
 6. **Version.** The spec pack takes a version number tied to the Foundations revision. Every annotation records it.
 
@@ -544,6 +548,7 @@ The Foundations doc is turned into agent instructions once per release, by maint
 | Dimensions across operations | `matrix.yaml` (what each dimension looks for per operation) | Evaluator |
 | Cognitively demanding work (gate) | `gate.yaml` | Tracer |
 | Traces, annotation table | `schemas/*.json` | All, and the runner |
+| The Foundations context each role needs | `briefs/<agent>.md` | Each agent, its own only |
 | Evaluating a work episode (flows, 2x2) | `evaluation.yaml` (step order, case rules) | Evaluator |
 | Mind-enhancing and mind-eroding use | `markers.yaml` | Evaluator |
 | Situations | `situations.yaml` (signal, risk, move form, precedence) | Evaluator, Recommender |
@@ -568,7 +573,8 @@ The Foundations doc is turned into agent instructions once per release, by maint
 ### How a call is assembled
 
 ```
-[role core: evaluator@0.3.1]
+[brief: evaluator@0.4.1]
+[role core: evaluator@0.4.1]
 [spec slices: dimensions, matrix rows for demanded cells, markers, evaluation steps]
 [template: demand profile + anchors for frame.structure, frame.language, reason.argument]
 [person's current profile on those cells]
