@@ -36,6 +36,16 @@ Every agent call is `claude -p`, headless and tool-less, using your existing log
 /plugin install mitl@mind-in-the-loop
 ```
 
+To update, pull the new version and stop the shared runtime, which otherwise keeps running the old code; the next hook starts the new one:
+
+```
+claude plugin marketplace update mind-in-the-loop
+claude plugin update mitl@mind-in-the-loop
+python3 -I "$(ls -td ~/.claude/plugins/cache/mind-in-the-loop/mitl/*/ | head -1)bin/mitl" stop
+```
+
+Run `/reload-plugins` in open sessions. Turning on auto-update for the marketplace in `/plugin` does the first two steps for you. See [Install plugins](https://code.claude.com/docs/en/plugins/install.md).
+
 The first runtime start creates `~/.mitl/venv` with `duckdb==1.4.5`, which takes about 5 s. Run `bin/mitl setup` to do it ahead of time. Requires `python3` 3.9 or later and the `claude` CLI on `PATH`.
 
 ## Commands
