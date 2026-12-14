@@ -10,7 +10,7 @@ import os
 import time
 from typing import Any, Dict, Mapping, Optional, Set
 
-from . import commands_runtime, config, paths, session, spool
+from . import commands_runtime, config, paths, session, spool, views
 from .agents.runner import ClaudeCliCaller, ModelCaller
 from .domain import Event
 from .orchestrator import Orchestrator
@@ -94,6 +94,8 @@ class Runtime:
             if session.load(key).on:
                 self.ingest_spool(key)
             return {"text": commands_runtime.run(self.orchestrator, key, list(request.get("argv", ["status"])))}
+        if op == "view":
+            return views.handle(self.orchestrator, request)
         return {"error": f"unknown op {op!r}"}
 
     async def serve_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:

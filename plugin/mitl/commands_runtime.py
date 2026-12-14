@@ -6,7 +6,7 @@ import shutil
 import time
 from typing import List
 
-from . import config, paths, session, steering, steward
+from . import config, paths, session, steering, steward, views
 from .orchestrator import Orchestrator
 from .spec import SpecError
 
@@ -99,23 +99,14 @@ def _trace(o: Orchestrator, key: str, args: List[str]) -> str:
 
 
 def _record(o: Orchestrator, key: str, args: List[str]) -> str:
-    state = session.load(key)
-    template = o.template(state)
-    evaluation = o.spec["evaluation"]["profile"]
-    profile = o.record.profile(template.id, decay=evaluation["decay_per_trace"], threshold=evaluation["evidence_threshold"],
-                               window=evaluation["window"])
-    lines = [f"Your record for {template.id} (private; never sent to the working agent)"]
-    lines += [f"  {cell}: {p.level} · weight {p.weight} · {p.readings} readings{'' if p.settled else ' · not settled'}"
-              for cell, p in sorted(profile.items())] or ["  No closed traces yet."]
-    uptake = o.record.open_uptake()
-    if uptake:
-        lines.append("Open uptake checks: " + ", ".join(u["term"] for u in uptake))
-    for kind in template.kinds:
-        history = o.record.kind_traces(template.id, kind["id"], 20)
-        if history:
-            zombies = sum(t.zombie for t in history)
-            lines.append(f"  {kind['id']} ({template.human_role(kind['id'])}): {len(history)} closed traces, "
-                         f"{zombies} accepted without engagement")
+    view = views.record_for(o, session.load(key))
+    lines = [f"Your record for {view['template']} (private; never sent to the working agent)"]
+    lines += [f"  {c['cell']}: {c['level']} · weight {c['weight']} · {c['readings']} readings{'' if c['settled'] else ' · not settled'}"
+              for c in view["cells"]] or ["  No closed traces yet."]
+    if view["uptake"]:
+        lines.append("Open uptake checks: " + ", ".join(view["uptake"]))
+    lines += [f"  {k['kind']} ({k['role']}): {k['traces']} closed traces, {k['zombies']} accepted without engagement"
+              for k in view["kinds"]]
     return "\n".join(lines)
 
 

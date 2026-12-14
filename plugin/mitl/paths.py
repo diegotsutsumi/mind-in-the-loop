@@ -33,8 +33,15 @@ def sessions_dir() -> Path:
     return home() / "sessions"
 
 
+_KEY_CHARS = r"A-Za-z0-9_-"
+
+
 def session_key(host: str, session_id: str) -> str:
-    return f"{host}-{re.sub(r'[^A-Za-z0-9_-]', '_', session_id)}"
+    return f"{host}-{re.sub(f'[^{_KEY_CHARS}]', '_', session_id)}"
+
+
+def is_session_key(key: str) -> bool:
+    return re.fullmatch(f"[{_KEY_CHARS}]+", key) is not None
 
 
 def session_dir(key: str) -> Path:
