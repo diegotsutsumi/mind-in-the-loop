@@ -4,6 +4,7 @@ import asyncio
 import subprocess
 import sys
 from typing import Any, Dict, List
+from unittest import mock
 
 from mitl import paths, session, views
 from mitl.domain import Event, Move
@@ -47,27 +48,26 @@ class ViewsCase(IsolatedHome):
 
 
 class SessionsViewTest(ViewsCase):
-    def test_lists_sessions_newest_first_with_state_and_trace_counts(self):
-        older = self.make_session("claude-code-older", on=False)
-        older.open_trace("design", "closed")
-        older.close()
+    def test_lists_sessions_newest_first_with_their_state(self):
+        self.make_session("claude-code-older", on=False).close()
         self.make_session("claude-code-newer").close()
 
         listed = self.view("sessions")["data"]
 
-        self.assertEqual([(s["key"], s["on"], s["traces"]) for s in listed],
-                         [("claude-code-newer", True, 0), ("claude-code-older", False, 1)])
+        self.assertEqual([(s["key"], s["on"]) for s in listed], [("claude-code-newer", True), ("claude-code-older", False)])
+        self.assertGreater(listed[0]["updated"], listed[1]["updated"])
 
-    def test_a_session_turned_on_before_any_capture_has_no_traces(self):
+    def test_a_session_turned_on_before_any_capture_is_listed_and_has_no_traces(self):
         session.save(session.SessionState(key="claude-code-fresh", on=True))
 
-        self.assertEqual([s["traces"] for s in self.view("sessions")["data"]], [0])
+        self.assertEqual([s["key"] for s in self.view("sessions")["data"]], ["claude-code-fresh"])
+        self.assertEqual(self.view("traces", session="claude-code-fresh")["data"], [])
         self.assertFalse((paths.session_dir("claude-code-fresh") / "events.duckdb").exists())
 
     def test_releases_the_file_of_a_session_it_only_read(self):
         self.make_session("claude-code-a").close()
 
-        self.view("sessions")
+        self.view("traces", session="claude-code-a")
 
         db = paths.session_dir("claude-code-a") / "events.duckdb"
         opened = subprocess.run([sys.executable, "-c", f"import duckdb; duckdb.connect({str(db)!r}).close()"],
@@ -162,20 +162,22 @@ class FeedViewTest(ViewsCase):
     def feed(self, cursors: Any) -> Dict[str, Any]:
         return self.view("feed", cursors=cursors)["data"]
 
+    def serve(self, key: str) -> SessionStore:
+        self.make_session(key).close()
+        return self.orch.store(key)
+
     def test_starts_at_the_end_then_reports_what_comes_next(self):
-        store = self.make_session("claude-code-k")
+        store = self.serve("claude-code-k")
         store.append_events([_event("claude-code-k", "ev_1", "before watching")])
-        store.close()
 
         first = self.feed({})
-        self.assertEqual([(i["session"], i["flow"]) for i in first["items"]], [("claude-code-k", "watch")])
+        self.assertEqual([(i["session"], i["flow"], i["detail"]) for i in first["items"]],
+                         [("claude-code-k", "watch", "1 events so far")])
 
-        store = SessionStore("claude-code-k")
         store.append_events([_event("claude-code-k", "ev_2", "Review   this\nPR please")])
         trace = store.open_trace("code-review", "open")
         store.annotate(trace.id, "cognition_reading", "evaluator@1", {"level": "low"})
         store.enqueue(_move("claude-code-k", trace.id, "mv_1", "Say what you expect to find first."))
-        store.close()
 
         second = self.feed(first["cursors"])
         self.assertEqual([(i["flow"], i["label"], i["detail"]) for i in second["items"]], [
@@ -185,21 +187,35 @@ class FeedViewTest(ViewsCase):
         ])
         self.assertEqual(self.feed(second["cursors"])["items"], [])
 
-    def test_follows_only_sessions_that_are_on_or_already_watched(self):
-        self.make_session("claude-code-off", on=False).close()
-        self.make_session("claude-code-on").close()
+    def test_reads_only_sessions_the_runtime_serves_and_opens_none(self):
+        self.make_session("claude-code-idle").close()
+        self.serve("claude-code-live")
 
-        self.assertEqual(sorted(self.feed({})["cursors"]), ["claude-code-on"])
-        watched = {"claude-code-off": {"events": 0, "annotations": 0, "moves": 0}}
-        self.assertIn("claude-code-off", self.feed(watched)["cursors"])
+        with mock.patch.object(self.orch, "_store_factory", side_effect=AssertionError("opened a store")):
+            reply = self.feed({})
+
+        self.assertEqual(sorted(reply["cursors"]), ["claude-code-live"])
+
+    def test_keeps_the_cursor_of_a_released_session_and_resumes_from_it(self):
+        store = self.serve("claude-code-k")
+        cursors = self.feed({})["cursors"]
+        self.orch.release("claude-code-k")
+
+        held = self.feed(cursors)
+        self.assertEqual((held["cursors"], held["items"]), (cursors, []))
+
+        reopened = self.orch.store("claude-code-k")
+        reopened.append_events([_event("claude-code-k", "ev_9", "while away")])
+        self.assertEqual([i["detail"] for i in self.feed(held["cursors"])["items"]], ["while away"])
+        del store
+
+    def test_drops_malformed_cursors(self):
+        self.assertEqual(self.feed({"../x": {"events": 0}, "claude-code-k": 3})["cursors"], {})
 
     def test_clips_long_event_content(self):
-        store = self.make_session("claude-code-k")
-        store.close()
+        store = self.serve("claude-code-k")
         cursors = self.feed({})["cursors"]
-        store = SessionStore("claude-code-k")
         store.append_events([_event("claude-code-k", "ev_1", "x" * 500)])
-        store.close()
 
         detail = self.feed(cursors)["items"][0]["detail"]
 
@@ -211,13 +227,15 @@ class FeedViewTest(ViewsCase):
 
 
 class RuntimeViewOpTest(ViewsCase):
-    def test_the_runtime_answers_view_requests(self):
+    def test_the_runtime_answers_view_requests_without_counting_them_as_activity(self):
         self.make_session("claude-code-k").close()
         runtime = Runtime(self.orch, idle_exit_s=600)
+        runtime.last_activity = 0.0
 
         reply = asyncio.run(runtime.handle({"op": "view", "view": "sessions"}))
 
         self.assertEqual([s["key"] for s in reply["data"]], ["claude-code-k"])
+        self.assertEqual(runtime.last_activity, 0.0)
 
 
 class StoreCursorTest(IsolatedHome):
