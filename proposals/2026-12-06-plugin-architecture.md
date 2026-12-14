@@ -1,6 +1,6 @@
 # Mind in the Loop: Plugin Architecture
 
-*Living current understanding until [design/](design/README.md) holds the HLD, then a point in time record. Owned by the mind-in-the-loop team.*
+*Point in time understanding, 2026-12-06. Owned by the mind-in-the-loop team; never changed after it merges. The current design is in [design/](../design/README.md).*
 
 Dec 6, 2026 · @Diego Tsutsumi
 
@@ -537,7 +537,7 @@ The Foundations doc is turned into agent instructions once per release, by maint
    - **Brief:** the Foundations context its role needs, under about 1,000 words. It covers why the framework exists, the concepts the agent applies, and the reasoning behind its boundaries.
    - **Role core:** its job, its steps in order, what it must not do, and its output schema, under about 600 words.
 
-   No agent receives the Foundations text itself, and the detail lives in the data files. A test fails when the pack's copy of Foundations drifts from the doc, and each brief is then reviewed against the new text. See [ADR 0001](docs/adr/0001-agent-foundations-briefs.md).
+   No agent receives the Foundations text itself, and the detail lives in the data files. A test fails when the pack's copy of Foundations drifts from the doc, and each brief is then reviewed against the new text. See [ADR 0001](2026-12-09-agent-foundations-briefs.md).
 5. **Build golden tests.** The Foundations code review example and the software engineering and law domain tests become expected annotated traces.
 6. **Version.** The spec pack takes a version number tied to the Foundations revision. Every annotation records it.
 
