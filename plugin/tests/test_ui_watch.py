@@ -180,7 +180,7 @@ def _item(flow: str, label: str, detail: str) -> Dict[str, str]:
 
 
 class WatchTest(IsolatedHome):
-    def run_watch(self, replies: List[Any], ticks: int) -> Tuple[str, str, List[Dict[str, Any]]]:
+    def run_watch(self, replies: List[Any], ticks: int, exit_code: int = 0) -> Tuple[str, str, List[Dict[str, Any]]]:
         sent: List[Dict[str, Any]] = []
         answers = iter(replies)
 
@@ -202,7 +202,7 @@ class WatchTest(IsolatedHome):
         with mock.patch.object(client, "request", fake_request), mock.patch.object(watch.time, "sleep", fake_sleep), \
                 mock.patch.object(client, "start_runtime", side_effect=AssertionError("watch started the runtime")), \
                 contextlib.redirect_stderr(err):
-            self.assertEqual(watch.start(out=out), 0)
+            self.assertEqual(watch.start(out=out), exit_code)
         return out.getvalue(), err.getvalue(), sent
 
     def test_keeps_waiting_while_no_session_is_on(self):
@@ -223,7 +223,7 @@ class WatchTest(IsolatedHome):
 
         out, _, sent = self.run_watch(replies, ticks=2)
 
-        self.assertEqual([r["cursors"] for r in sent], [{}, {"claude-code-k": {"events": 1}}])
+        self.assertEqual([r["cursors"] for r in sent], [None, {"claude-code-k": {"events": 1}}])
         rows = [line.split(None, 1)[1] for line in out.splitlines() if "claude-code-k" in line]
         self.assertEqual(len(rows), 5)
         for expected in ("first", "second", "trace.boundary", "generate_first: think", "← out", "→ in", "· stage"):
@@ -248,6 +248,56 @@ class WatchTest(IsolatedHome):
 
         self.assertIn("Runtime error: boom", err)
         self.assertEqual(sent[2]["cursors"], {"claude-code-k": {"events": 2}})
+
+    def test_shows_a_repeated_runtime_error_once(self):
+        failing = {"error": "boom", "code": "runtime_error"}
+
+        _, err, sent = self.run_watch([failing, failing, failing], ticks=3)
+
+        self.assertEqual((err.count("Runtime error: boom"), len(sent)), (1, 3))
+
+    def test_stops_on_an_outdated_runtime_so_it_can_idle_out(self):
+        outdated = {"error": "unknown op 'view'"}
+
+        _, err, sent = self.run_watch([outdated, outdated], ticks=2, exit_code=1)
+
+        self.assertEqual(len(sent), 1)
+        self.assertIn("mitl stop", err)
+
+
+class ClientReplyTest(IsolatedHome):
+    def reply_with(self, *chunks: bytes) -> Dict[str, Any]:
+        class CutSocket:
+            def __init__(self, *_: Any) -> None:
+                self.left = list(chunks)
+
+            def __enter__(self) -> CutSocket:
+                return self
+
+            def __exit__(self, *_: Any) -> None:
+                return None
+
+            def settimeout(self, _: float) -> None:
+                return None
+
+            def connect(self, _: str) -> None:
+                return None
+
+            def sendall(self, _: bytes) -> None:
+                return None
+
+            def recv(self, _: int) -> bytes:
+                return self.left.pop(0) if self.left else b""
+
+        with mock.patch.object(client.socket, "socket", CutSocket):
+            return client.request({"op": "ping"}, timeout_s=1.0)
+
+    def test_a_reply_cut_off_mid_write_means_the_runtime_is_unavailable(self):
+        with self.assertRaises(client.RuntimeUnavailable):
+            self.reply_with(b'{"data": {"cursors": {"claude-code-k"')
+
+    def test_a_reply_in_several_chunks_is_read_whole(self):
+        self.assertEqual(self.reply_with(b'{"data": ', b'{"ok": true}}\n'), {"data": {"ok": True}})
 
 
 class CliTest(IsolatedHome):

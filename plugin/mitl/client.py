@@ -34,7 +34,11 @@ def request(payload: Mapping[str, Any], timeout_s: float) -> Dict[str, Any]:
             raise RuntimeUnavailable(str(exc)) from exc
     if not chunks:
         raise RuntimeUnavailable("empty response")
-    return json.loads(b"".join(chunks).decode())
+    try:
+        reply: Dict[str, Any] = json.loads(b"".join(chunks).decode())
+    except ValueError as exc:
+        raise RuntimeUnavailable(f"incomplete response: {exc}") from exc
+    return reply
 
 
 def start_runtime() -> None:
