@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import time
-from pathlib import Path
 
 from . import paths
 from .store import SessionStore
@@ -38,9 +37,8 @@ def start():
                         lines.append(f"{key:40s} {ev.actor:10s} {ev.kind:15s} {ev.ts}")
                     else:
                         lines.append(f"{key:40s} <no events>")
-                except Exception as e:
+                except Exception:
                     lines.append(f"{key:40s} error")
-            # Clear screen
             print("\033[H\033[J", end="")
             print("MITL watch — live view")
             print("-" * 120)
