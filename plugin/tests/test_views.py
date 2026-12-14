@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
+import sys
 from typing import Any, Dict, List
 
 from mitl import paths, session, views
@@ -62,12 +64,15 @@ class SessionsViewTest(ViewsCase):
         self.assertEqual([s["traces"] for s in self.view("sessions")["data"]], [0])
         self.assertFalse((paths.session_dir("claude-code-fresh") / "events.duckdb").exists())
 
-    def test_leaves_no_store_open_after_reading_one(self):
+    def test_releases_the_file_of_a_session_it_only_read(self):
         self.make_session("claude-code-a").close()
 
         self.view("sessions")
 
-        self.assertEqual(self.orch._stores, {})
+        db = paths.session_dir("claude-code-a") / "events.duckdb"
+        opened = subprocess.run([sys.executable, "-c", f"import duckdb; duckdb.connect({str(db)!r}).close()"],
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(opened.returncode, 0, opened.stderr)
 
 
 class TracesViewTest(ViewsCase):
