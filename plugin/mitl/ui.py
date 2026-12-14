@@ -165,16 +165,18 @@ class ViewError(Exception):
 
 def _view(name: str, **params: Any) -> Any:
     try:
-        reply = client.call({"op": "view", "view": name, **params}, timeout_s=15.0, start_wait_s=60.0)
+        return client.view(name, **params)
     except client.RuntimeUnavailable as exc:
         log.warning("runtime unavailable: %s", exc)
         raise ViewError(HTTPStatus.SERVICE_UNAVAILABLE, f"MITL runtime unavailable: {exc}. Run `mitl setup`, then reload.") from exc
-    if "error" not in reply:
-        return reply["data"]
-    if reply.get("code") == "unknown_session":
-        raise ViewError(HTTPStatus.NOT_FOUND, reply["error"])
-    log.error("runtime could not answer view %s: %s", name, reply["error"])
-    raise ViewError(HTTPStatus.BAD_GATEWAY, f"The runtime could not answer: {reply['error']}")
+    except client.ViewFailed as exc:
+        if exc.code == "unknown_session":
+            raise ViewError(HTTPStatus.NOT_FOUND, str(exc)) from exc
+        if exc.code == "outdated_runtime":
+            log.warning("%s", exc)
+            raise ViewError(HTTPStatus.SERVICE_UNAVAILABLE, str(exc)) from exc
+        log.error("runtime could not answer view %s: %s", name, exc)
+        raise ViewError(HTTPStatus.BAD_GATEWAY, f"The runtime could not answer: {exc}") from exc
 
 
 def _route(path: str) -> Tuple[str, Dict[str, Any]]:

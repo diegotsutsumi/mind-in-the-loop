@@ -25,17 +25,17 @@ def start(poll_s: float = 1.0, out: TextIO = sys.stdout) -> int:
     try:
         while True:
             try:
-                reply = client.call({"op": "view", "view": "feed", "cursors": cursors}, timeout_s=15.0, start_wait_s=60.0)
+                feed = client.view("feed", cursors=cursors)
                 if not reachable:
                     print("Runtime is back.", file=out, flush=True)
                 reachable = True
-                if "error" in reply:
-                    print(f"Runtime error: {reply['error']}", file=sys.stderr, flush=True)
-                else:
-                    cursors = reply["data"]["cursors"]
-                    now = time.time()
-                    for item in reply["data"]["items"]:
-                        print(line(item, now), file=out, flush=True)
+                cursors = feed["cursors"]
+                now = time.time()
+                for item in feed["items"]:
+                    print(line(item, now), file=out, flush=True)
+            except client.ViewFailed as exc:
+                reachable = True
+                print(f"Runtime error: {exc}", file=sys.stderr, flush=True)
             except client.RuntimeUnavailable as exc:
                 if reachable:
                     print(f"MITL runtime unavailable: {exc}. Retrying; run `mitl setup` if it persists.", file=sys.stderr, flush=True)

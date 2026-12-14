@@ -134,9 +134,10 @@ class UiHandlerTest(IsolatedHome):
             (client.RuntimeUnavailable("no socket"), 503, "mitl setup"),
             ({"error": "No session 'claude-code-k'.", "code": "unknown_session"}, 404, "No session"),
             ({"error": "disk I/O error"}, 502, "disk I/O error"),
+            ({"error": "unknown op 'view'"}, 503, "Run `mitl stop`, then retry."),
         ]
         for answer, status, message in cases:
-            with self.subTest(status=status), _serving(FakeRuntime({"traces": answer})) as address, \
+            with self.subTest(message=message), _serving(FakeRuntime({"traces": answer})) as address, \
                     self.assertLogs("mitl.ui", "INFO") if status != 404 else contextlib.nullcontext():
                 got, _, body = _get(address, "/api/sessions/claude-code-k/traces")
                 self.assertEqual(got, status)

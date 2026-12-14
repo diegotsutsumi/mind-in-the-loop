@@ -70,3 +70,22 @@ def call(payload: Mapping[str, Any], timeout_s: float, start_wait_s: float = 2.0
         except RuntimeUnavailable as exc:
             last = exc
     raise RuntimeUnavailable(f"runtime did not start in {start_wait_s}s: {last}")
+
+
+class ViewFailed(Exception):
+    """The runtime answered a view request with an error; `code` is unknown_session, bad_request,
+    outdated_runtime or runtime_error."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def view(name: str, **params: Any) -> Any:
+    """Ask the runtime for a read-only view (see mitl.views), starting it if needed, and return its data."""
+    reply = call({"op": "view", "view": name, **params}, timeout_s=15.0, start_wait_s=60.0)
+    if "error" not in reply:
+        return reply["data"]
+    if str(reply["error"]).startswith("unknown op"):
+        raise ViewFailed("outdated_runtime", "The running MITL runtime predates this command. Run `mitl stop`, then retry.")
+    raise ViewFailed(str(reply.get("code", "runtime_error")), str(reply["error"]))
