@@ -1,50 +1,46 @@
-"""Live watch of MITL pipeline events."""
+"""`mitl watch`: a live view of the pipeline, events in, agent stages and moves out. Standard library only.
+
+It follows the runtime's feed, so it never opens a database file, and it keeps waiting while no session is on.
+"""
 from __future__ import annotations
 
+import sys
 import time
+from typing import Any, Dict, Mapping, TextIO
 
-from . import paths
-from .store import SessionStore
+from . import client
 
-
-def _latest_event(store: SessionStore):
-    try:
-        events = store.events()
-        return events[-1] if events else None
-    except Exception:
-        return None
+FLOWS = {"in": "→ in", "stage": "· stage", "out": "← out", "watch": "◦"}
 
 
-def start():
-    print("MITL watch — live view")
-    print("Press Ctrl-C to stop")
-    sessions_dir = paths.sessions_dir()
-    if not sessions_dir.exists():
-        print("No sessions found")
-        return 0
+def line(item: Mapping[str, Any], now: float) -> str:
+    stamp = time.strftime("%H:%M:%S", time.localtime(now))
+    return f"{stamp}  {item['session'][:32]:32}  {FLOWS.get(item['flow'], item['flow']):8}  {item['label'][:28]:28}  {item['detail']}"
+
+
+def start(poll_s: float = 1.0, out: TextIO = sys.stdout) -> int:
+    print("MITL watch: events in, agent stages and moves out. Ctrl-C to stop.", file=out, flush=True)
+    cursors: Dict[str, Any] = {}
+    reachable = True
     try:
         while True:
-            lines = []
-            for d in sorted(sessions_dir.iterdir()):
-                if not d.is_dir():
-                    continue
-                key = d.name
-                try:
-                    store = SessionStore(key)
-                    ev = _latest_event(store)
-                    store.close()
-                    if ev:
-                        lines.append(f"{key:40s} {ev.actor:10s} {ev.kind:15s} {ev.ts}")
-                    else:
-                        lines.append(f"{key:40s} <no events>")
-                except Exception:
-                    lines.append(f"{key:40s} error")
-            print("\033[H\033[J", end="")
-            print("MITL watch — live view")
-            print("-" * 120)
-            for line in lines:
-                print(line)
-            time.sleep(1)
+            try:
+                reply = client.call({"op": "view", "view": "feed", "cursors": cursors}, timeout_s=15.0, start_wait_s=60.0)
+                if not reachable:
+                    print("Runtime is back.", file=out, flush=True)
+                reachable = True
+                if "error" in reply:
+                    print(f"Runtime error: {reply['error']}", file=sys.stderr, flush=True)
+                else:
+                    cursors = reply["data"]["cursors"]
+                    now = time.time()
+                    for item in reply["data"]["items"]:
+                        print(line(item, now), file=out, flush=True)
+            except client.RuntimeUnavailable as exc:
+                if reachable:
+                    print(f"MITL runtime unavailable: {exc}. Retrying; run `mitl setup` if it persists.", file=sys.stderr, flush=True)
+                reachable = False
+            time.sleep(poll_s)
     except KeyboardInterrupt:
-        print("\nWatch stopped.")
+        print("\nWatch stopped.", file=out)
         return 0
