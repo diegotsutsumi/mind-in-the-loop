@@ -1,5 +1,7 @@
 # Mind in the Loop plugin for Claude Code (v0.1)
 
+*Living current understanding. Owned by the mind-in-the-loop team.*
+
 Three background agents read your session with Claude and slip it short notes, so you deliver the work and keep thinking while you do it. A fourth component, the steward, notices work you no longer engage with and proposes either handing it fully to the AI or bringing your mind back into it. It implements [Foundations](../foundations/Mind%20in%20the%20Loop%20Foundations.md) and [the plugin architecture](../Mind%20in%20the%20Loop%20Plugin%20Architecture.md).
 
 ## How it works

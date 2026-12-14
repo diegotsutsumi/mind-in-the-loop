@@ -1,5 +1,7 @@
 # Mind in the Loop: Software engineering domain test
 
+*Living current understanding. Owned by the mind-in-the-loop team.*
+
 Dec 6, 2026 · @Diego Tsutsumi
 
 ## Purpose
