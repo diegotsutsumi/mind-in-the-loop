@@ -1,18 +1,16 @@
 """Local web UI for MITL traces, readings and record."""
 from __future__ import annotations
 
+import contextlib
 import json
-import socketserver
 import threading
 import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from pathlib import Path
 from typing import Any
 
 from . import paths
 from .store import SessionStore
-
 
 HTML_PAGE = """<!doctype html>
 <html>
@@ -103,7 +101,7 @@ function escapeHtml(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').repla
 loadSessions();
 </script>
 </body>
-</html>"""
+</html>"""  # noqa: E501
 
 
 def _list_sessions() -> list[dict[str, Any]]:
@@ -128,14 +126,22 @@ def _session_traces(key: str) -> list[dict[str, Any]]:
     try:
         store = SessionStore(key)
         traces = store.traces()
-        # fetch moves per trace
         result = []
         for t in traces:
-            rows = store._db.rows("SELECT id, kind, practice, text, status, created_ts FROM moves WHERE trace_id = ? ORDER BY created_ts DESC", (t.id,))
-            moves = [{"id": r["id"], "kind": r["kind"], "practice": r["practice"], "text": r["text"], "status": r["status"], "created_ts": r["created_ts"]} for r in rows]
-            # annotations for reasoning
+            rows = store._db.rows(
+                "SELECT id, kind, practice, text, status, created_ts FROM moves WHERE trace_id = ? ORDER BY created_ts DESC",
+                (t.id,),
+            )
+            moves = [
+                {"id": r["id"], "kind": r["kind"], "practice": r["practice"], "text": r["text"], "status": r["status"],
+                 "created_ts": r["created_ts"]}
+                for r in rows
+            ]
             anns = store.annotations(t.id, types=["decision", "cognition_reading", "outcome_reading"])
-            result.append({"id": t.id, "state": t.state, "kind_of_work": t.kind_of_work, "phase": t.phase, "moves": moves, "annotations": [{"type": a.type, "by": a.by, "body": a.body} for a in anns]})
+            result.append({
+                "id": t.id, "state": t.state, "kind_of_work": t.kind_of_work, "phase": t.phase, "moves": moves,
+                "annotations": [{"type": a.type, "by": a.by, "body": a.body} for a in anns],
+            })
         store.close()
         return result
     except Exception:
@@ -159,7 +165,6 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path.startswith("/api/session/"):
             parts = self.path.split("/")
-            # /api/session/<key>/traces
             if len(parts) >= 5 and parts[4] == "traces":
                 key = parts[3]
                 data = {"traces": _session_traces(key)}
@@ -178,8 +183,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def start():
-    # Find free port
-    port = 8765
     for p in range(8765, 8800):
         try:
             server = HTTPServer(("127.0.0.1", p), Handler)
@@ -191,8 +194,6 @@ def start():
         return 1
     print(f"MITL UI running at http://127.0.0.1:{p}/")
     threading.Thread(target=webbrowser.open, args=(f"http://127.0.0.1:{p}/",), daemon=True).start()
-    try:
+    with contextlib.suppress(KeyboardInterrupt):
         server.serve_forever()
-    except KeyboardInterrupt:
-        pass
     return 0
