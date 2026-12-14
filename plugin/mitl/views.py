@@ -91,21 +91,27 @@ def feed(o: Orchestrator, request: Mapping[str, Any]) -> Dict[str, Any]:
     """What happened since the caller's cursors: events in, agent stages, moves out.
 
     It reads only the sessions the runtime is serving, since new events reach a store only through the runtime, and
-    opens no store. A session the caller has no cursor for starts at its current end, so watching shows only what
-    comes next; the cursors of sessions the runtime has released are handed back unchanged.
+    opens no store. Without cursors (null), every session starts at its current end, so watching shows only what
+    comes next. With cursors, a session the caller has no cursor for, or whose store is behind its cursor because it
+    was forgotten and captured again, is reported from its start. The cursors of released sessions that still exist
+    are handed back unchanged.
     """
-    cursors = request.get("cursors") or {}
-    if not isinstance(cursors, dict):
-        raise BadRequest("cursors must be an object of session key to cursor.")
+    cursors = request.get("cursors")
+    if cursors is not None and not isinstance(cursors, dict):
+        raise BadRequest("cursors must be null or an object of session key to cursor.")
+    first = cursors is None
     items: List[Dict[str, Any]] = []
-    out: Dict[str, Dict[str, int]] = {k: v for k, v in cursors.items() if paths.is_session_key(k) and isinstance(v, dict)}
+    out: Dict[str, Dict[str, int]] = {k: v for k, v in (cursors or {}).items() if isinstance(v, dict) and _exists(k)}
     for key in sorted(o.serving()):
         with o.reading(key) as store:
             seen = out.get(key)
-            out[key] = store.cursor()
-            if not isinstance(seen, dict):
-                items.append({"session": key, "flow": "watch", "label": "watching", "detail": f"{out[key]['events']} events so far"})
+            out[key] = end = store.cursor()
+            if first:
+                items.append({"session": key, "flow": "watch", "label": "watching", "detail": f"{end['events']} events so far"})
                 continue
+            if seen is None or any(int(seen.get(part, 0)) > end[part] for part in end):
+                seen = {}
+                items.append({"session": key, "flow": "watch", "label": "watching", "detail": "from its start"})
             items += [{"session": key, "flow": "in", "label": f"{e.actor}/{e.kind}", "detail": _clip(e.content)}
                       for e in store.events(after_seq=int(seen.get("events", 0)))]
             items += [{"session": key, "flow": "stage", "label": a.by, "detail": a.type + (f" on {a.trace_id}" if a.trace_id else "")}

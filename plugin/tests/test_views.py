@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 import subprocess
 import sys
 from typing import Any, Dict, List
@@ -170,7 +171,7 @@ class FeedViewTest(ViewsCase):
         store = self.serve("claude-code-k")
         store.append_events([_event("claude-code-k", "ev_1", "before watching")])
 
-        first = self.feed({})
+        first = self.feed(None)
         self.assertEqual([(i["session"], i["flow"], i["detail"]) for i in first["items"]],
                          [("claude-code-k", "watch", "1 events so far")])
 
@@ -192,13 +193,13 @@ class FeedViewTest(ViewsCase):
         self.serve("claude-code-live")
 
         with mock.patch.object(self.orch, "_store_factory", side_effect=AssertionError("opened a store")):
-            reply = self.feed({})
+            reply = self.feed(None)
 
         self.assertEqual(sorted(reply["cursors"]), ["claude-code-live"])
 
     def test_keeps_the_cursor_of_a_released_session_and_resumes_from_it(self):
         store = self.serve("claude-code-k")
-        cursors = self.feed({})["cursors"]
+        cursors = self.feed(None)["cursors"]
         self.orch.release("claude-code-k")
 
         held = self.feed(cursors)
@@ -209,12 +210,45 @@ class FeedViewTest(ViewsCase):
         self.assertEqual([i["detail"] for i in self.feed(held["cursors"])["items"]], ["while away"])
         del store
 
+    def test_reports_a_session_that_starts_while_watching_from_its_start(self):
+        cursors = self.feed(None)["cursors"]
+        store = self.serve("claude-code-new")
+        store.append_events([_event("claude-code-new", "ev_1", "first prompt")])
+        trace = store.open_trace("code-review", "open")
+        store.annotate(trace.id, "cognition_reading", "evaluator@1", {"level": "low"})
+
+        items = self.feed(cursors)["items"]
+
+        self.assertEqual([(i["flow"], i["detail"]) for i in items],
+                         [("watch", "from its start"), ("in", "first prompt"), ("stage", f"cognition_reading on {trace.id}")])
+
+    def test_reports_a_forgotten_and_recaptured_session_from_its_new_start(self):
+        store = self.serve("claude-code-k")
+        cursors = self.feed(None)["cursors"]
+        store.append_events([_event("claude-code-k", f"ev_{n}", f"old {n}") for n in range(3)])
+        cursors = self.feed(cursors)["cursors"]
+        self.orch.release("claude-code-k")
+        shutil.rmtree(paths.session_dir("claude-code-k"))
+
+        recaptured = self.serve("claude-code-k")
+        recaptured.append_events([_event("claude-code-k", "ev_new", "after forget")])
+
+        self.assertEqual([i["detail"] for i in self.feed(cursors)["items"]], ["from its start", "after forget"])
+
+    def test_drops_the_cursor_of_a_session_that_was_forgotten(self):
+        self.serve("claude-code-k")
+        cursors = self.feed(None)["cursors"]
+        self.orch.release("claude-code-k")
+        shutil.rmtree(paths.session_dir("claude-code-k"))
+
+        self.assertEqual(self.feed(cursors)["cursors"], {})
+
     def test_drops_malformed_cursors(self):
         self.assertEqual(self.feed({"../x": {"events": 0}, "claude-code-k": 3})["cursors"], {})
 
     def test_clips_long_event_content(self):
         store = self.serve("claude-code-k")
-        cursors = self.feed({})["cursors"]
+        cursors = self.feed(None)["cursors"]
         store.append_events([_event("claude-code-k", "ev_1", "x" * 500)])
 
         detail = self.feed(cursors)["items"][0]["detail"]
