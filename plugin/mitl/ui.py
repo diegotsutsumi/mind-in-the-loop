@@ -1,199 +1,247 @@
-"""Local web UI for MITL traces, readings and record."""
+"""`mitl ui`: a local web page with each session's traces, moves, reasoning and the record. Standard library only.
+
+Every read goes through the runtime, which owns the stores; this process never opens a database file.
+"""
 from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import threading
 import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from typing import Any
+from typing import Any, Dict, Optional, Tuple
+from urllib.parse import unquote, urlsplit
 
-from . import paths
-from .store import SessionStore
+from . import client, paths
+
+log = logging.getLogger("mitl.ui")
+
+PORTS = range(8765, 8800)
+LOCAL_HOSTS = ("127.0.0.1", "localhost")
+SECURITY_HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                               "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
 
 HTML_PAGE = """<!doctype html>
-<html>
+<html lang="en">
 <head>
-<meta charset="utf-8"/>
-<title>MITL UI</title>
-<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mind in the Loop</title>
 <style>
-body{font-family:system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif;margin:0;padding:0;background:#fafafa;color:#111}
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;margin:0;background:#fafafa;color:#111}
 header{background:#111;color:#fff;padding:12px 20px;font-weight:600}
 main{padding:20px;display:grid;grid-template-columns:280px 1fr;gap:20px}
-aside{background:#fff;border:1px solid #ddd;border-radius:8px;padding:12px}
-section{background:#fff;border:1px solid #ddd;border-radius:8px;padding:16px}
+aside,section{background:#fff;border:1px solid #ddd;border-radius:8px;padding:16px;min-width:0}
 h2{margin-top:0;font-size:18px}
+h3{font-size:15px;margin:0 0 8px}
+h4{font-size:13px;margin:12px 0 4px;color:#444}
 ul{list-style:none;padding:0;margin:0}
 li{padding:6px 0;border-bottom:1px solid #eee}
-li a{color:#0366d6;text-decoration:none}
-pre{background:#f6f8fa;padding:10px;border-radius:6px;overflow:auto}
-table{border-collapse:collapse;width:100%;margin:12px 0;table-layout:fixed}
-th,td{border:1px solid #ddd;padding:6px;text-align:left;font-size:13px;word-wrap:break-word;overflow-wrap:anywhere}
+button.link{background:none;border:0;padding:0;color:#0366d6;cursor:pointer;font:inherit;text-align:left;word-break:break-all}
+.muted{color:#666;font-size:12px}
+.error{background:#fdecea;color:#8a1c12;border:1px solid #f5c2bd;border-radius:6px;padding:8px 12px;margin:8px 0}
+table{border-collapse:collapse;width:100%;margin:8px 0;table-layout:fixed}
+th,td{border:1px solid #ddd;padding:6px;text-align:left;font-size:13px;overflow-wrap:anywhere;vertical-align:top}
 th{background:#f3f3f3}
-.card{border:1px solid #ddd;border-radius:8px;padding:12px;margin:12px 0;background:#fff}
-.badge{display:inline-block;padding:2px 6px;border-radius:4px;background:#eef;font-size:11px;margin-right:6px}
+.card{border:1px solid #ddd;border-radius:8px;padding:12px;margin:12px 0}
+.badge{display:inline-block;padding:2px 6px;border-radius:4px;background:#eef;font-size:11px;margin-left:6px;font-weight:400}
 .table-wrap{overflow-x:auto}
 </style>
 </head>
 <body>
-<header>Mind in the Loop — Local UI</header>
+<header>Mind in the Loop</header>
 <main>
-<aside>
-<h2>Sessions</h2>
-<ul id="sessions"><li>Loading…</li></ul>
-</aside>
-<section>
-<h2 id="title">Welcome</h2>
-<div id="content">Select a session on the left.</div>
-</section>
+<aside><h2>Sessions</h2><div id="sessions">Loading…</div></aside>
+<section><h2 id="title">Select a session</h2><div id="content"></div></section>
 </main>
 <script>
-async function loadSessions(){
-  const res = await fetch('/api/sessions');
-  const data = await res.json();
-  const ul = document.getElementById('sessions');
-  ul.innerHTML='';
-  data.sessions.forEach(s=>{
-    const li=document.createElement('li');
-    const a=document.createElement('a');
-    a.href='#';
-    a.textContent=s.key+' — '+s.traces+' traces';
-    a.onclick=(e)=>{e.preventDefault(); loadSession(s.key);};
-    li.appendChild(a);
-    ul.appendChild(li);
-  });
+"use strict";
+function el(tag, props, ...children) {
+  const node = document.createElement(tag);
+  Object.assign(node, props || {});
+  for (const child of children.flat()) {
+    if (child !== null && child !== undefined) node.append(child instanceof Node ? child : String(child));
+  }
+  return node;
 }
-async function loadSession(key){
-  document.getElementById('title').textContent='Session '+key;
-  const res=await fetch('/api/session/'+encodeURIComponent(key)+'/traces');
-  const data=await res.json();
-  let html='<p><b>Traces:</b> '+data.traces.length+'</p>';
-  data.traces.forEach(t=>{
-    html+=`<div class="card"><h3>${t.id} <span class="badge">${t.state}</span> <span class="badge">${t.kind_of_work||'—'}</span> <span class="badge">${t.phase||'—'}</span></h3>`;
-    if(t.moves && t.moves.length){
-      html+='<h4>Suggested moves</h4><div class="table-wrap"><table><tr><th>ID</th><th>Kind</th><th>Practice</th><th>Status</th><th>Text</th></tr>';
-      t.moves.forEach(m=>{
-        html+=`<tr><td>${m.id}</td><td>${m.kind}</td><td>${m.practice}</td><td>${m.status}</td><td>${escapeHtml(m.text)}</td></tr>`;
-      });
-      html+='</table></div>';
-    }else{
-      html+='<i>No moves yet</i><br>';
-    }
-    if(t.annotations && t.annotations.length){
-      html+='<h4>Reasoning annotations</h4>';
-      t.annotations.forEach(a=>{
-        html+='<div style="margin:8px 0"><b>'+a.type+'</b> by '+escapeHtml(a.by)+'<div class="table-wrap"><table><tr><th>Key</th><th>Value</th></tr>';
-        const body = a.body && typeof a.body==='object' ? a.body : {value: a.body};
-        Object.entries(body).forEach(([k,v])=>{
-          const val = typeof v==='object'? JSON.stringify(v): String(v);
-          html+=`<tr><td>${escapeHtml(k)}</td><td>${escapeHtml(val)}</td></tr>`;
-        });
-        html+='</table></div></div>';
-      });
-    }
-    html+='</div>';
-  });
-  document.getElementById('content').innerHTML=html;
+function text(value) {
+  if (value === null || value === undefined) return "";
+  return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
-function escapeHtml(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+function table(headers, rows) {
+  return el("div", {className: "table-wrap"}, el("table", null,
+    el("tr", null, headers.map(h => el("th", null, h))),
+    rows.map(r => el("tr", null, r.map(c => el("td", null, text(c)))))));
+}
+async function api(path) {
+  const res = await fetch(path);
+  const body = await res.json().catch(() => ({error: "Unreadable answer (HTTP " + res.status + ")."}));
+  if (!res.ok) throw new Error(body.error || "HTTP " + res.status);
+  return body;
+}
+async function loadSessions() {
+  const target = document.getElementById("sessions");
+  try {
+    const data = await api("/api/sessions");
+    if (!data.sessions.length) {
+      target.replaceChildren(el("p", {className: "muted"}, "No sessions yet. Turn MITL on in a session with /mitl on."));
+      return;
+    }
+    target.replaceChildren(el("ul", null, data.sessions.map(s => el("li", null,
+      el("button", {className: "link", onclick: () => loadSession(s.key)}, s.key),
+      el("div", {className: "muted"}, s.traces + " traces" + (s.on ? " · on" : " · off"))))));
+  } catch (err) {
+    target.replaceChildren(el("div", {className: "error"}, err.message));
+  }
+}
+function traceCard(t) {
+  const card = el("div", {className: "card"}, el("h3", null, text(t.id),
+    el("span", {className: "badge"}, text(t.state)),
+    el("span", {className: "badge"}, text(t.kind_of_work) || "—"),
+    el("span", {className: "badge"}, text(t.phase) || "—")));
+  if (t.moves.length) {
+    card.append(el("h4", null, "Suggested moves"),
+      table(["ID", "Kind", "Practice", "Status", "Text"], t.moves.map(m => [m.id, m.kind, m.practice, m.status, m.text])));
+  } else {
+    card.append(el("p", {className: "muted"}, "No moves yet"));
+  }
+  if (t.annotations.length) {
+    card.append(el("h4", null, "Reasoning"));
+    for (const a of t.annotations) {
+      const body = a.body && typeof a.body === "object" ? a.body : {value: a.body};
+      card.append(el("div", null, el("b", null, text(a.type)), " by " + text(a.by), table(["Key", "Value"], Object.entries(body))));
+    }
+  }
+  return card;
+}
+function recordSection(r) {
+  const section = el("div", null, el("h3", null, "Your record for " + text(r.template)),
+    el("p", {className: "muted"}, "Private; never sent to the working agent."));
+  section.append(r.cells.length
+    ? table(["Cell", "Level", "Weight", "Readings", "Settled"],
+            r.cells.map(c => [c.cell, c.level, c.weight, c.readings, c.settled ? "yes" : "no"]))
+    : el("p", {className: "muted"}, "No closed traces yet."));
+  if (r.uptake.length) section.append(el("p", null, "Open uptake checks: " + r.uptake.join(", ")));
+  if (r.kinds.length) {
+    section.append(table(["Kind of work", "Your role", "Closed traces", "Accepted without engagement"],
+      r.kinds.map(k => [k.kind, k.role, k.traces, k.zombies])));
+  }
+  return section;
+}
+async function loadSession(key) {
+  document.getElementById("title").textContent = "Session " + key;
+  const content = document.getElementById("content");
+  content.replaceChildren(el("p", {className: "muted"}, "Loading…"));
+  const base = "/api/sessions/" + encodeURIComponent(key);
+  const [traces, record] = await Promise.allSettled([api(base + "/traces"), api(base + "/record")]);
+  content.replaceChildren();
+  if (record.status === "fulfilled") content.append(recordSection(record.value.record));
+  else content.append(el("div", {className: "error"}, "Record: " + record.reason.message));
+  if (traces.status === "fulfilled") {
+    content.append(el("h3", null, "Traces: " + traces.value.traces.length), traces.value.traces.map(traceCard));
+  } else {
+    content.append(el("div", {className: "error"}, "Traces: " + traces.reason.message));
+  }
+}
 loadSessions();
 </script>
 </body>
-</html>"""  # noqa: E501
+</html>
+"""
 
 
-def _list_sessions() -> list[dict[str, Any]]:
-    sessions_dir = paths.sessions_dir()
-    out = []
-    if sessions_dir.exists():
-        for d in sessions_dir.iterdir():
-            if not d.is_dir():
-                continue
-            key = d.name
-            try:
-                store = SessionStore(key)
-                traces = store.traces()
-                store.close()
-                out.append({"key": key, "traces": len(traces)})
-            except Exception:
-                out.append({"key": key, "traces": 0})
-    return out
+class ViewError(Exception):
+    def __init__(self, status: HTTPStatus, message: str):
+        super().__init__(message)
+        self.status = status
 
 
-def _session_traces(key: str) -> list[dict[str, Any]]:
+def _view(name: str, **params: Any) -> Any:
     try:
-        store = SessionStore(key)
-        traces = store.traces()
-        result = []
-        for t in traces:
-            rows = store._db.rows(
-                "SELECT id, kind, practice, text, status, created_ts FROM moves WHERE trace_id = ? ORDER BY created_ts DESC",
-                (t.id,),
-            )
-            moves = [
-                {"id": r["id"], "kind": r["kind"], "practice": r["practice"], "text": r["text"], "status": r["status"],
-                 "created_ts": r["created_ts"]}
-                for r in rows
-            ]
-            anns = store.annotations(t.id, types=["decision", "cognition_reading", "outcome_reading"])
-            result.append({
-                "id": t.id, "state": t.state, "kind_of_work": t.kind_of_work, "phase": t.phase, "moves": moves,
-                "annotations": [{"type": a.type, "by": a.by, "body": a.body} for a in anns],
-            })
-        store.close()
-        return result
-    except Exception:
-        return []
+        reply = client.call({"op": "view", "view": name, **params}, timeout_s=15.0, start_wait_s=60.0)
+    except client.RuntimeUnavailable as exc:
+        log.warning("runtime unavailable: %s", exc)
+        raise ViewError(HTTPStatus.SERVICE_UNAVAILABLE, f"MITL runtime unavailable: {exc}. Run `mitl setup`, then reload.") from exc
+    if "error" not in reply:
+        return reply["data"]
+    if reply.get("code") == "unknown_session":
+        raise ViewError(HTTPStatus.NOT_FOUND, reply["error"])
+    log.error("runtime could not answer view %s: %s", name, reply["error"])
+    raise ViewError(HTTPStatus.BAD_GATEWAY, f"The runtime could not answer: {reply['error']}")
+
+
+def _route(path: str) -> Tuple[str, Dict[str, Any]]:
+    parts = urlsplit(path).path.split("/")[1:]
+    if parts == ["api", "sessions"]:
+        return "sessions", {}
+    if len(parts) == 4 and parts[:2] == ["api", "sessions"] and parts[3] in ("traces", "record"):
+        key = unquote(parts[2])
+        if not paths.is_session_key(key):
+            raise ViewError(HTTPStatus.NOT_FOUND, f"No session {key!r}.")
+        return parts[3], {"session": key}
+    raise ViewError(HTTPStatus.NOT_FOUND, "Not found.")
 
 
 class Handler(BaseHTTPRequestHandler):
-    def log_message(self, fmt, *args):
-        return
+    server: HTTPServer
+    server_version = "mitl-ui"
 
-    def do_GET(self):
-        if self.path == "/":
-            self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.end_headers()
-            self.wfile.write(HTML_PAGE.encode())
+    def log_message(self, fmt: str, *args: Any) -> None:
+        log.debug("%s " + fmt, self.address_string(), *args)
+
+    def _trusted_host(self) -> bool:
+        port = self.server.server_port
+        return self.headers.get("Host") in {f"{host}:{port}" for host in LOCAL_HOSTS}
+
+    def do_GET(self) -> None:
+        if not self._trusted_host():
+            self._send(HTTPStatus.FORBIDDEN, "application/json", {"error": "Open the UI at the address `mitl ui` printed."})
             return
-        if self.path.startswith("/api/sessions"):
-            data = {"sessions": _list_sessions()}
-            self._json(data)
+        if urlsplit(self.path).path == "/":
+            self._send(HTTPStatus.OK, "text/html; charset=utf-8", HTML_PAGE)
             return
-        if self.path.startswith("/api/session/"):
-            parts = self.path.split("/")
-            if len(parts) >= 5 and parts[4] == "traces":
-                key = parts[3]
-                data = {"traces": _session_traces(key)}
-                self._json(data)
-                return
-        self.send_response(HTTPStatus.NOT_FOUND)
-        self.end_headers()
-
-    def _json(self, obj: Any):
-        body = json.dumps(obj).encode()
-        self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-
-def start():
-    for p in range(8765, 8800):
         try:
-            server = HTTPServer(("127.0.0.1", p), Handler)
-            break
-        except OSError:
-            continue
-    else:
-        print("Failed to bind UI server")
+            name, params = _route(self.path)
+            self._send(HTTPStatus.OK, "application/json", {name: _view(name, **params)})
+        except ViewError as exc:
+            self._send(exc.status, "application/json", {"error": str(exc)})
+
+    def _send(self, status: HTTPStatus, content_type: str, body: Any) -> None:
+        payload = (body if isinstance(body, str) else json.dumps(body)).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(payload)))
+        for name, value in SECURITY_HEADERS.items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(payload)
+
+
+def _bind() -> Optional[HTTPServer]:
+    for port in PORTS:
+        with contextlib.suppress(OSError):
+            return HTTPServer(("127.0.0.1", port), Handler)
+    return None
+
+
+def start(open_browser: bool = True) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    server = _bind()
+    if server is None:
+        print(f"No free port between {PORTS.start} and {PORTS.stop - 1}; stop another `mitl ui` and retry.")
         return 1
-    print(f"MITL UI running at http://127.0.0.1:{p}/")
-    threading.Thread(target=webbrowser.open, args=(f"http://127.0.0.1:{p}/",), daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}/"
+    print(f"MITL UI running at {url} (Ctrl-C to stop)")
+    if open_browser:
+        threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
     with contextlib.suppress(KeyboardInterrupt):
         server.serve_forever()
+    server.server_close()
     return 0
