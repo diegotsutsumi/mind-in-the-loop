@@ -2,7 +2,7 @@
 
 *Living current understanding. Owned by the mind-in-the-loop team.*
 
-Three background agents read your session with Claude and slip it short notes, so you deliver the work and keep thinking while you do it. A fourth component, the steward, notices work you no longer engage with and proposes either handing it fully to the AI or bringing your mind back into it. It implements [Foundations](../foundations/Mind%20in%20the%20Loop%20Foundations.md) and [the plugin architecture](../Mind%20in%20the%20Loop%20Plugin%20Architecture.md).
+Three background agents read your session with Claude and slip it short notes, so you deliver the work and keep thinking while you do it. A fourth component, the steward, notices work you no longer engage with and proposes either handing it fully to the AI or bringing your mind back into it. It implements [Foundations](../foundations/Mind%20in%20the%20Loop%20Foundations.md) and [the design](../design/README.md).
 
 ## How it works
 
@@ -104,16 +104,6 @@ python3 scripts/smoke_real.py --keep                    # real models, throwaway
 bin/mitl template validate
 ```
 
-## Where v0.1 differs from the architecture doc
+## Design
 
-Approved for v0.1 on 2026-12-08. Each item is tracked under the [`tech-debt` label](https://github.com/diegotsutsumi/mind-in-the-loop/issues?q=label%3Atech-debt).
-
-| Architecture doc | v0.1 | Why |
-| --- | --- | --- |
-| Assistant replies read from `transcript_path` | `last_assistant_message` from `Stop` | The transcript format is undocumented and changes between versions |
-| `/mitl` output reaches the model; inspection only through `mitl ui` | The `UserPromptSubmit` hook answers `/mitl` and blocks the prompt, so nothing reaches the model | Settles the doc's first open question |
-| Events sent straight to the runtime socket | Hook appends to a per-session spool; the runtime ingests it | No event is lost while the runtime starts or restarts |
-| Storage `events.db`, unspecified engine | DuckDB; immutability enforced by the store API (DuckDB has no triggers); all reads go through the runtime because DuckDB allows one writer process | Requested |
-| No component for engagement over time | Steward (code), `proposal` annotation, `human_role` and `delegable` in templates | Foundations chapter "Engagement as automation grows" |
-| `PreToolUse` floor flags before commits | Floor flags at the next `PostToolUse` or prompt | `additionalContext` on `PreToolUse` is not documented |
-| Encryption at rest, `mitl ui`, `mitl watch`, template test runner, Kiro and ACP adapters, Strong-level `Stop` continuation | Not yet | Later rollout steps |
+The [design](../design/README.md) states what v0.1 delivers, including the deviations from [the original plugin architecture](../proposals/2026-12-06-plugin-architecture.md) approved on 2026-12-08. Work still planned is tracked under the [`tech-debt` label](https://github.com/diegotsutsumi/mind-in-the-loop/issues?q=label%3Atech-debt).

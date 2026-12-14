@@ -9,10 +9,8 @@ The living design of Mind in the Loop. What each kind of document is for, and it
 | Document | Lives at |
 | --- | --- |
 | Features | [features/](features/) |
-| HLD | `high-level-design.md`, once written |
-| LLDs | `low-level-design/`, one per component, once written |
-
-Until the HLD is written, [the plugin architecture](../Mind%20in%20the%20Loop%20Plugin%20Architecture.md) and the deviations approved in [the plugin README](../plugin/README.md#where-v01-differs-from-the-architecture-doc) are the design.
+| HLD | [high-level-design.md](high-level-design.md) |
+| LLDs | [low-level-design/](low-level-design/), one per component |
 
 ## Authority
 
