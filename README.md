@@ -73,4 +73,4 @@ The full list is in [Foundations](foundations/Mind%20in%20the%20Loop%20Foundatio
 
 ## License
 
-Free to use, modify and redistribute, including inside companies and for commercial work, under the [MIT License with the Commons Clause](LICENSE). The Commons Clause forbids selling the plugin itself, or a paid service (hosting, consulting, support) whose value comes mainly from it. Because of that restriction it is source-available, not open source.
+[MIT](LICENSE): free to use, modify, redistribute and sell, including inside companies and for commercial work.
