@@ -38,19 +38,14 @@ def _session_key(request: Mapping[str, Any], check: Callable[[str], bool]) -> st
 
 
 def sessions(o: Orchestrator, request: Mapping[str, Any]) -> List[Dict[str, Any]]:
-    def summary(state: session.SessionState) -> Dict[str, Any]:
-        traces = 0
-        if _captured(state.key):
-            with o.reading(state.key) as store:
-                traces = len(store.traces())
-        return {"key": state.key, "on": state.on, "updated": state.updated, "traces": traces}
-
     states = sorted((session.load(k) for k in session.all_keys() if paths.is_session_key(k)), key=lambda s: -s.updated)
-    return [summary(s) for s in states]
+    return [{"key": s.key, "on": s.on, "updated": s.updated} for s in states]
 
 
 def traces(o: Orchestrator, request: Mapping[str, Any]) -> List[Dict[str, Any]]:
-    key = _session_key(request, _captured)
+    key = _session_key(request, _exists)
+    if not _captured(key):
+        return []
     with o.reading(key) as store:
         return [
             {
@@ -95,18 +90,19 @@ def _clip(text: str) -> str:
 def feed(o: Orchestrator, request: Mapping[str, Any]) -> Dict[str, Any]:
     """What happened since the caller's cursors: events in, agent stages, moves out.
 
-    A session the caller has no cursor for starts at its current end, so watching shows only what comes next.
+    It reads only the sessions the runtime is serving, since new events reach a store only through the runtime, and
+    opens no store. A session the caller has no cursor for starts at its current end, so watching shows only what
+    comes next; the cursors of sessions the runtime has released are handed back unchanged.
     """
     cursors = request.get("cursors") or {}
     if not isinstance(cursors, dict):
         raise BadRequest("cursors must be an object of session key to cursor.")
-    keys = sorted({k for k in session.all_keys() if session.load(k).on} | set(cursors))
     items: List[Dict[str, Any]] = []
-    out: Dict[str, Dict[str, int]] = {}
-    for key in filter(_captured, keys):
+    out: Dict[str, Dict[str, int]] = {k: v for k, v in cursors.items() if paths.is_session_key(k) and isinstance(v, dict)}
+    for key in sorted(o.serving()):
         with o.reading(key) as store:
+            seen = out.get(key)
             out[key] = store.cursor()
-            seen = cursors.get(key)
             if not isinstance(seen, dict):
                 items.append({"session": key, "flow": "watch", "label": "watching", "detail": f"{out[key]['events']} events so far"})
                 continue

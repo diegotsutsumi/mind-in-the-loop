@@ -1,6 +1,7 @@
 """`mitl watch`: a live view of the pipeline, events in, agent stages and moves out. Standard library only.
 
-It follows the runtime's feed, so it never opens a database file, and it keeps waiting while no session is on.
+It follows the runtime's feed, so it never opens a database file. It never starts the runtime, so `mitl stop` holds and
+an idle runtime still exits; it waits until a session starts the runtime again.
 """
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ def start(poll_s: float = 1.0, out: TextIO = sys.stdout) -> int:
     try:
         while True:
             try:
-                feed = client.view("feed", cursors=cursors)
+                feed = client.view("feed", start=False, cursors=cursors)
                 if not reachable:
                     print("Runtime is back.", file=out, flush=True)
                 reachable = True
@@ -36,9 +37,9 @@ def start(poll_s: float = 1.0, out: TextIO = sys.stdout) -> int:
             except client.ViewFailed as exc:
                 reachable = True
                 print(f"Runtime error: {exc}", file=sys.stderr, flush=True)
-            except client.RuntimeUnavailable as exc:
+            except client.RuntimeUnavailable:
                 if reachable:
-                    print(f"MITL runtime unavailable: {exc}. Retrying; run `mitl setup` if it persists.", file=sys.stderr, flush=True)
+                    print("MITL runtime is not running; waiting for a session to start it.", file=sys.stderr, flush=True)
                 reachable = False
             time.sleep(poll_s)
     except KeyboardInterrupt:

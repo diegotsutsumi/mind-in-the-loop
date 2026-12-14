@@ -63,8 +63,10 @@ class Runtime:
         self.orchestrator.release(key)
 
     async def handle(self, request: Mapping[str, Any]) -> Dict[str, Any]:
-        self.last_activity = time.monotonic()
         op = request.get("op")
+        if op == "view":
+            return views.handle(self.orchestrator, request)
+        self.last_activity = time.monotonic()
         key = str(request.get("session", ""))
         if op == "ping":
             return {"ok": True, "pid": os.getpid()}
@@ -94,8 +96,6 @@ class Runtime:
             if session.load(key).on:
                 self.ingest_spool(key)
             return {"text": commands_runtime.run(self.orchestrator, key, list(request.get("argv", ["status"])))}
-        if op == "view":
-            return views.handle(self.orchestrator, request)
         return {"error": f"unknown op {op!r}"}
 
     async def serve_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:

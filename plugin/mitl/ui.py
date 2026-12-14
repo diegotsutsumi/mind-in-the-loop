@@ -10,7 +10,7 @@ import logging
 import threading
 import webbrowser
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import unquote, urlsplit
 
@@ -96,7 +96,7 @@ async function loadSessions() {
     }
     target.replaceChildren(el("ul", null, data.sessions.map(s => el("li", null,
       el("button", {className: "link", onclick: () => loadSession(s.key)}, s.key),
-      el("div", {className: "muted"}, s.traces + " traces" + (s.on ? " · on" : " · off"))))));
+      el("div", {className: "muted"}, (s.on ? "on" : "off") + " · updated " + new Date(s.updated * 1000).toLocaleString())))));
   } catch (err) {
     target.replaceChildren(el("div", {className: "error"}, err.message));
   }
@@ -135,17 +135,20 @@ function recordSection(r) {
   }
   return section;
 }
+let selected = null;
 async function loadSession(key) {
+  selected = key;
   document.getElementById("title").textContent = "Session " + key;
   const content = document.getElementById("content");
   content.replaceChildren(el("p", {className: "muted"}, "Loading…"));
   const base = "/api/sessions/" + encodeURIComponent(key);
   const [traces, record] = await Promise.allSettled([api(base + "/traces"), api(base + "/record")]);
+  if (selected !== key) return;
   content.replaceChildren();
   if (record.status === "fulfilled") content.append(recordSection(record.value.record));
   else content.append(el("div", {className: "error"}, "Record: " + record.reason.message));
   if (traces.status === "fulfilled") {
-    content.append(el("h3", null, "Traces: " + traces.value.traces.length), traces.value.traces.map(traceCard));
+    content.append(el("h3", null, "Traces: " + traces.value.traces.length), ...traces.value.traces.map(traceCard));
   } else {
     content.append(el("div", {className: "error"}, "Traces: " + traces.reason.message));
   }
@@ -229,7 +232,7 @@ class Handler(BaseHTTPRequestHandler):
 def _bind() -> Optional[HTTPServer]:
     for port in PORTS:
         with contextlib.suppress(OSError):
-            return HTTPServer(("127.0.0.1", port), Handler)
+            return ThreadingHTTPServer(("127.0.0.1", port), Handler)
     return None
 
 

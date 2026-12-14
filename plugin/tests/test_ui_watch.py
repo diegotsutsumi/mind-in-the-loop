@@ -156,7 +156,7 @@ class UiStartTest(IsolatedHome):
             server.serve_forever.side_effect = KeyboardInterrupt
             return server
 
-        with mock.patch.object(ui, "HTTPServer", side_effect=fake_server), \
+        with mock.patch.object(ui, "ThreadingHTTPServer", side_effect=fake_server), \
                 mock.patch.object(ui.webbrowser, "open") as opened, \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             code = ui.start()
@@ -167,7 +167,7 @@ class UiStartTest(IsolatedHome):
         opened.assert_called_once_with("http://127.0.0.1:8766/")
 
     def test_fails_with_advice_when_no_port_is_free(self):
-        with mock.patch.object(ui, "HTTPServer", side_effect=OSError("in use")), \
+        with mock.patch.object(ui, "ThreadingHTTPServer", side_effect=OSError("in use")), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             code = ui.start()
 
@@ -184,7 +184,7 @@ class WatchTest(IsolatedHome):
         sent: List[Dict[str, Any]] = []
         answers = iter(replies)
 
-        def fake_call(payload, timeout_s, start_wait_s=2.0):
+        def fake_request(payload, timeout_s):
             sent.append(json.loads(json.dumps(payload)))
             answer = next(answers)
             if isinstance(answer, Exception):
@@ -199,7 +199,8 @@ class WatchTest(IsolatedHome):
                 raise step
 
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(client, "call", fake_call), mock.patch.object(watch.time, "sleep", fake_sleep), \
+        with mock.patch.object(client, "request", fake_request), mock.patch.object(watch.time, "sleep", fake_sleep), \
+                mock.patch.object(client, "start_runtime", side_effect=AssertionError("watch started the runtime")), \
                 contextlib.redirect_stderr(err):
             self.assertEqual(watch.start(out=out), 0)
         return out.getvalue(), err.getvalue(), sent
@@ -234,7 +235,7 @@ class WatchTest(IsolatedHome):
 
         out, err, _ = self.run_watch(replies, ticks=3)
 
-        self.assertEqual(err.count("runtime unavailable"), 1)
+        self.assertEqual(err.count("not running"), 1)
         self.assertIn("Runtime is back.", out)
         self.assertIn("hello", out)
 

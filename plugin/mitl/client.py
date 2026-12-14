@@ -81,9 +81,14 @@ class ViewFailed(Exception):
         self.code = code
 
 
-def view(name: str, **params: Any) -> Any:
-    """Ask the runtime for a read-only view (see mitl.views), starting it if needed, and return its data."""
-    reply = call({"op": "view", "view": name, **params}, timeout_s=15.0, start_wait_s=60.0)
+def view(name: str, start: bool = True, **params: Any) -> Any:
+    """Ask the runtime for a read-only view (see mitl.views) and return its data.
+
+    With start, a runtime that is down is started first; without it, RuntimeUnavailable is raised at once.
+    Views never count as activity, so they do not keep an idle runtime alive.
+    """
+    payload = {"op": "view", "view": name, **params}
+    reply = call(payload, timeout_s=15.0, start_wait_s=60.0) if start else request(payload, timeout_s=15.0)
     if "error" not in reply:
         return reply["data"]
     if str(reply["error"]).startswith("unknown op"):
