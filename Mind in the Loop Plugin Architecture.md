@@ -1,5 +1,7 @@
 # Mind in the Loop: Plugin Architecture
 
+*Living current understanding until [design/](design/README.md) holds the HLD, then a point in time record. Owned by the mind-in-the-loop team.*
+
 Dec 6, 2026 · @Diego Tsutsumi
 
 ## Summary

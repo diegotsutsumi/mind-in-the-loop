@@ -1,5 +1,7 @@
 # Mind in the Loop
 
+*Living current understanding. Owned by the mind-in-the-loop team.*
+
 **AI that gets the work done and leaves you sharper than it found you.**
 
 "Human in the loop" often keeps a person *present* without keeping them *thinking*. Reviewers approve AI-written code they never read, and lawyers have filed briefs citing cases an AI invented [1]. The better automation works, the less practice its overseer gets [2], and confidence in AI goes with less critical thinking [3].
@@ -55,6 +57,13 @@ flowchart LR
 ```
 
 Details for developers are in the [plugin README](plugin/README.md).
+
+## Documents
+
+- [`foundations/`](foundations/README.md): the domain model Mind in the Loop implements.
+- [`design/`](design/README.md): the living design of the system: features, HLD, LLDs.
+- [`proposals/`](proposals/README.md): point-in-time proposals that change `design/`.
+- [`doc-templates/`](doc-templates/README.md): the rules and templates every document follows.
 
 ## References
 
