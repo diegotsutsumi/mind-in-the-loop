@@ -14,6 +14,8 @@ USAGE = """usage:
   mitl stop                             stop the runtime after its running work finishes
   mitl template validate [<id>]         check a template against the spec pack
   mitl statusline                       one-line indicator for a status line script
+  mitl ui                               start local web UI for traces and record
+  mitl watch                            live view of pipeline events
   mitl [--session <key>] <command> ...  any /mitl command, e.g. `mitl status`, `mitl off`
 """
 
@@ -55,6 +57,10 @@ def main(argv: List[str]) -> int:
         return _validate(argv[2] if len(argv) > 2 else None)
     if argv[0] == "statusline":
         return _statusline()
+    if argv[0] == "ui":
+        return _ui()
+    if argv[0] == "watch":
+        return _watch()
 
     key, rest = _session_arg(argv)
     state = session.load(key) if key else session.most_recent()
@@ -111,3 +117,15 @@ def _statusline() -> int:
         health = "down"
     print(f"MITL · {health}")
     return 0
+
+
+def _ui() -> int:
+    from . import ui
+
+    return ui.start()
+
+
+def _watch() -> int:
+    from . import watch
+
+    return watch.start()
