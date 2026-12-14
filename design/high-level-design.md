@@ -13,6 +13,9 @@ flowchart LR
     adapter -- "session spool, session state" --> runtime["Runtime"]
     adapter -- "runtime socket" --> runtime
     cli["Shell CLI"] -- "runtime socket" --> runtime
+    ui["UI server"] -- "views" --> runtime
+    watch["Watch"] -- "feed view" --> runtime
+    browser["Browser"] -- "loopback HTTP" --> ui
     runtime -- "agent calls" --> agents["Agents"]
     agents -- "headless CLI" --> model["Model provider"]
     runtime --> sessionstore["Session store"]
@@ -31,8 +34,10 @@ flowchart LR
 | Spec pack | The versioned, machine-readable form of Foundations the agents are built from | [spec-pack](low-level-design/spec-pack.md) |
 | Domain templates | One field's definition of its kinds of work, the thinking each demands, anchors and floors | [domain-templates](low-level-design/domain-templates.md) |
 | Shell CLI | The `mitl` command: starts the runtime, runs `/mitl` commands from a shell, validates templates, prints the status line | [shell-cli](low-level-design/shell-cli.md) |
+| UI server | Serves the person's private review page of sessions, traces and record on the loopback address | [ui-server](low-level-design/ui-server.md) |
+| Watch | Prints, in a terminal, each event, annotation and move as the runtime stores it | [watch](low-level-design/watch.md) |
 
-External systems: the **Host**, the agentic tool whose hooks the Adapter is wired to; the **Model provider**, reached through the host's own CLI in headless mode under the person's account.
+External systems: the **Host**, the agentic tool whose hooks the Adapter is wired to; the **Model provider**, reached through the host's own CLI in headless mode under the person's account; the person's **Browser**, which shows the review page.
 
 ## Features
 
@@ -50,6 +55,8 @@ External systems: the **Host**, the agentic tool whose hooks the Adapter is wire
 | [Decide what work I hand to the AI](features/decide-what-work-i-hand-to-the-ai.md) | Turn drift into a decision to delegate or re-engage | [Runtime relies on Record](#runtime-relies-on-record), [Runtime](#components) |
 | [Try it without being steered](features/try-it-without-being-steered.md) | See would-be moves without receiving them | [Adapter relies on Runtime](#adapter-relies-on-runtime) |
 | [Keep my secrets out of Mind in the Loop](features/keep-my-secrets-out-of-mind-in-the-loop.md) | Rely on credentials being removed before storage | [Secrets never stored](#system-wide-guarantees), [Runtime relies on Adapter](#runtime-relies-on-adapter) |
+| [Review my sessions privately](features/review-my-sessions-privately.md) | Review a session's work, moves, reasoning and record on a private page | [Browser relies on UI server](#browser-relies-on-ui-server), [UI server relies on Runtime](#ui-server-relies-on-runtime) |
+| [Watch Mind in the Loop work live](features/watch-mind-in-the-loop-work-live.md) | Follow the pipeline as it runs | [Watch relies on Runtime](#watch-relies-on-runtime) |
 | [Work to my field's standards](features/work-to-my-fields-standards.md) | Be read against their field's template | [Runtime relies on Domain templates](#runtime-relies-on-domain-templates), [Runtime relies on Spec pack](#runtime-relies-on-spec-pack) |
 
 ## Contracts
@@ -88,6 +95,27 @@ External systems: the **Host**, the agentic tool whose hooks the Adapter is wire
 - **Behaviour:** the runtime MUST answer status, why, trace, record, proposals, lift, dispute, export and forget for a session, and is started by the CLI when down.
 - **Non-functional:** a cold start, including installing the runtime's DuckDB environment, may take up to a minute.
 - **Implicit:** the CLI never opens a store itself.
+
+### UI server relies on Runtime
+
+- **Structure:** view requests over the runtime socket: sessions, traces of a session, and the record for a session; specification owned by `plugin/mitl/views.py` and `plugin/mitl/client.py`.
+- **Behaviour:** a view MUST only read; an unknown session MUST be answered as unknown, and a session with no captured events as empty. A runtime that predates views answers an unknown request, which the client reports as an outdated runtime to restart. The UI server starts the runtime when down.
+- **Non-functional:** a view answers within 15 s. Views run on the runtime's event loop, so each stays short: listing sessions opens no store, and a session's store is opened only for the view that reads it. Views do not count as activity, so they never keep an idle runtime alive.
+- **Implicit:** a view never returns another person's data, and never exposes file paths or store internals.
+
+### Watch relies on Runtime
+
+- **Structure:** the feed view over the runtime socket, taking per-session cursors and returning the items appended since them and new cursors; specification owned by `plugin/mitl/views.py`.
+- **Behaviour:** a call without cursors MUST return cursors at the end of every served session and no items but a watch item each; later calls return each event, annotation and move once, in the order stored. A session first served later, or forgotten and captured again, is returned from its start; the cursor of a forgotten session is dropped.
+- **Non-functional:** one request a second; watch never starts the runtime, and stops on a runtime that predates the feed so that runtime can idle out. A cut-off reply counts as the runtime being down.
+- **Implicit:** item text is clipped to one line and holds no more than the stored content it summarises.
+
+### Browser relies on UI server
+
+- **Structure:** HTTP on `127.0.0.1`, first free port from 8765; the page and a JSON API under `/api/sessions`; specification owned by `plugin/mitl/ui.py`.
+- **Behaviour:** the server MUST refuse a request whose `Host` is not the loopback address or `localhost` on its port, MUST answer unknown sessions and invalid keys with 404, and MUST say on the page what failed and how to fix it.
+- **Non-functional:** every response is uncached and carries a Content-Security-Policy that allows only inline page code and same-origin fetches.
+- **Implicit:** content written by models is rendered as text, never as markup.
 
 ### Runtime relies on Agents
 
@@ -137,12 +165,12 @@ External systems: the **Host**, the agentic tool whose hooks the Adapter is wire
 | --- | --- | --- |
 | Off means off | When a session is off, the Adapter MUST capture nothing and inject nothing, and the runtime MUST NOT read the session's open work. | [Host relies on Adapter](#host-relies-on-adapter), [Runtime relies on Adapter](#runtime-relies-on-adapter) |
 | Never block | No failure of Mind in the Loop MAY block, deny or delay work beyond the steering budget. | [Host relies on Adapter](#host-relies-on-adapter), [Adapter relies on Runtime](#adapter-relies-on-runtime) |
-| Single writer | Only the runtime process MAY open the session store and record files; every other component reads through the runtime. One runtime runs per user, held by a lock file. | [Runtime relies on Session store](#runtime-relies-on-session-store), [Shell CLI relies on Runtime](#shell-cli-relies-on-runtime) |
+| Single writer | Only the runtime process MAY open the session store and record files; every other component reads through the runtime. One runtime runs per user, held by a lock file. | [Runtime relies on Session store](#runtime-relies-on-session-store), [Shell CLI relies on Runtime](#shell-cli-relies-on-runtime), [UI server relies on Runtime](#ui-server-relies-on-runtime), [Watch relies on Runtime](#watch-relies-on-runtime) |
 | Idempotent ingest | An event id is stored at most once; ingesting the same spool range again MUST change nothing. | [Runtime relies on Adapter](#runtime-relies-on-adapter), [Runtime relies on Session store](#runtime-relies-on-session-store) |
 | Ordered pipeline | A session's stages run one at a time in the order Tracer, Evaluator, Recommender, guard; each stage reads no event newer than the stage before it saw. | [Runtime relies on Agents](#runtime-relies-on-agents) |
 | Append-only history | Raw events and annotations MUST NOT be rewritten; a correction is a new annotation naming the one it supersedes. Each annotation type has one owner. | [Runtime relies on Session store](#runtime-relies-on-session-store), [Runtime relies on Agents](#runtime-relies-on-agents) |
 | Provenance | Every annotation MUST record its author, instruction, model, spec and template versions, and the annotations it used. | [Runtime relies on Agents](#runtime-relies-on-agents), [Runtime relies on Spec pack](#runtime-relies-on-spec-pack) |
-| Record isolation | Readings and the record MUST NOT reach the working agent; only the Evaluator receives the person's profile, and every move passes a guard that rejects readings, scores, levels and record content. | [Adapter relies on Runtime](#adapter-relies-on-runtime), [Runtime relies on Record](#runtime-relies-on-record) |
+| Record isolation | Readings and the record MUST NOT reach the working agent, and are shown only to the person, in the session, the shell or the review page on their own machine; only the Evaluator receives the person's profile, and every move passes a guard that rejects readings, scores, levels and record content. | [Adapter relies on Runtime](#adapter-relies-on-runtime), [Runtime relies on Record](#runtime-relies-on-record) |
 | Secrets never stored | Recognisable secrets MUST be replaced before an event is stored or sent to a model. | [Runtime relies on Adapter](#runtime-relies-on-adapter) |
 
 ## Failure behaviour
@@ -156,6 +184,7 @@ External systems: the **Host**, the agentic tool whose hooks the Adapter is wire
 | The guard rejects a move | The move is dropped and logged | Nothing |
 | The runtime's DuckDB environment is missing | The first start installs it; if that fails, the runtime stays down | As when the runtime is not running; `mitl setup` reports the cause |
 | The plugin is updated while the runtime runs | The old runtime keeps serving until it idles out after 10 minutes | Old behaviour until then; `mitl stop` ends it at once |
+| The runtime predates the review page or watch | The UI server and watch report an outdated runtime | The page says to run `mitl stop` and retry; watch says so once and exits |
 | The host drops injected context at compaction | The next prompt injects the preamble again | Nothing |
 
 ## Architectural decisions
