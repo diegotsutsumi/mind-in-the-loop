@@ -176,6 +176,14 @@ class SessionStore:
     def last_seq(self) -> int:
         return int(self._db.value("SELECT COALESCE(MAX(seq), 0) FROM events"))
 
+    def cursor(self) -> Dict[str, int]:
+        """Where the append-only logs end now: pass its parts to events(after_seq=), annotations(skip=) and moves(skip=)."""
+        return {
+            "events": self.last_seq(),
+            "annotations": int(self._db.value("SELECT COUNT(*) FROM annotations")),
+            "moves": int(self._db.value("SELECT COUNT(*) FROM moves")),
+        }
+
     def _event(self, row: Mapping[str, Any]) -> Event:
         return Event(
             id=row["id"], session=self.key, ts=row["ts"], actor=row["actor"], kind=row["kind"],
@@ -275,7 +283,8 @@ class SessionStore:
         )
         return annotation
 
-    def annotations(self, trace_id: Optional[str] = None, types: Optional[Sequence[str]] = None) -> List[Annotation]:
+    def annotations(self, trace_id: Optional[str] = None, types: Optional[Sequence[str]] = None,
+                    skip: int = 0) -> List[Annotation]:
         clauses: List[str] = []
         params: List[Any] = []
         if trace_id is not None:
@@ -291,7 +300,7 @@ class SessionStore:
                 provenance=_loads(row["provenance"]), body=_loads(row["body"]),
                 supersedes=row["supersedes"], ts=row["ts"],
             )
-            for row in self._db.rows(f"SELECT * FROM annotations {where} ORDER BY n", tuple(params))
+            for row in self._db.rows(f"SELECT * FROM annotations {where} ORDER BY n OFFSET ?", (*params, skip))
         ]
 
     def annotation(self, annotation_id: str) -> Optional[Annotation]:
@@ -311,7 +320,7 @@ class SessionStore:
         )
         return move
 
-    def moves(self, statuses: Optional[Sequence[str]] = None, trace_id: Optional[str] = None) -> List[Move]:
+    def moves(self, statuses: Optional[Sequence[str]] = None, trace_id: Optional[str] = None, skip: int = 0) -> List[Move]:
         clauses: List[str] = []
         params: List[Any] = []
         if statuses:
@@ -327,7 +336,7 @@ class SessionStore:
                 text=row["text"], deliver_at=row["deliver_at"], expires=row["expires"], status=row["status"],
                 decision_id=row["decision_id"],
             )
-            for row in self._db.rows(f"SELECT * FROM moves {where} ORDER BY n", tuple(params))
+            for row in self._db.rows(f"SELECT * FROM moves {where} ORDER BY n OFFSET ?", (*params, skip))
         ]
 
     def set_move_status(self, move_id: str, status: str) -> None:
