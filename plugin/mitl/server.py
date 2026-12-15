@@ -10,7 +10,7 @@ import os
 import time
 from typing import Any, Dict, Mapping, Optional, Set
 
-from . import commands_runtime, config, paths, session, spool
+from . import commands_runtime, config, paths, session, spool, views
 from .agents.runner import ClaudeCliCaller, ModelCaller
 from .domain import Event
 from .orchestrator import Orchestrator
@@ -63,8 +63,10 @@ class Runtime:
         self.orchestrator.release(key)
 
     async def handle(self, request: Mapping[str, Any]) -> Dict[str, Any]:
-        self.last_activity = time.monotonic()
         op = request.get("op")
+        if op == "view":
+            return views.handle(self.orchestrator, request)
+        self.last_activity = time.monotonic()
         key = str(request.get("session", ""))
         if op == "ping":
             return {"ok": True, "pid": os.getpid()}

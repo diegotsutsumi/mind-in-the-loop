@@ -68,6 +68,15 @@ Type them in Claude Code. The hook answers them directly, so neither the command
 | `/mitl dispute <annotation> <cell> <reason>` | Contest a reading. No move targets that cell until it is re-read. |
 | `/mitl lift <move>`, `/mitl export`, `/mitl forget [session\|all]` | Lift a standing move; export or delete your data. |
 
+Two shell-only commands show sessions outside Claude Code:
+
+| Command | Effect |
+| --- | --- |
+| `bin/mitl ui` | Opens a private page on `127.0.0.1` with each session's traces, moves newest first, the reasoning behind them, and your record. |
+| `bin/mitl watch` | Prints each event, agent annotation and move as it is stored. It waits while no runtime runs and never starts one. Stop it with Ctrl-C. |
+
+If either says the runtime is outdated, run `bin/mitl stop` and retry.
+
 Switch on automatically with `MITL=standard claude`, or set `"auto_on": "standard"` in `~/.mitl/config.json`.
 
 **Errors you may see.** "Runtime is starting": the first start is still installing DuckDB, so retry in a few seconds. "Template 'x' is not installed": the message lists the installed templates. `/mitl status` shows `error: <agent>: ...` when an agent's output failed validation twice. That checkpoint is skipped, and the next one reads the same events again.

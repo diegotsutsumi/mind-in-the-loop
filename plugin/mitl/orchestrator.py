@@ -3,8 +3,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence
 
 from . import SPEC_VERSION, config, session, steering, steward
 from .agents import evaluator, recommender, tracer
@@ -51,6 +52,22 @@ class Orchestrator:
         if key not in self._stores:
             self._stores[key] = self._store_factory(key)
         return self._stores[key]
+
+    def serving(self) -> List[str]:
+        """Keys of the sessions whose stores the runtime holds open."""
+        return list(self._stores)
+
+    @contextmanager
+    def reading(self, key: str) -> Iterator[SessionStore]:
+        """The session's store for a read: the open one, or one opened for this read alone."""
+        if key in self._stores:
+            yield self._stores[key]
+            return
+        store = self._store_factory(key)
+        try:
+            yield store
+        finally:
+            store.close()
 
     def release(self, key: str) -> None:
         store = self._stores.pop(key, None)

@@ -34,7 +34,11 @@ def request(payload: Mapping[str, Any], timeout_s: float) -> Dict[str, Any]:
             raise RuntimeUnavailable(str(exc)) from exc
     if not chunks:
         raise RuntimeUnavailable("empty response")
-    return json.loads(b"".join(chunks).decode())
+    try:
+        reply: Dict[str, Any] = json.loads(b"".join(chunks).decode())
+    except ValueError as exc:
+        raise RuntimeUnavailable(f"incomplete response: {exc}") from exc
+    return reply
 
 
 def start_runtime() -> None:
@@ -70,3 +74,27 @@ def call(payload: Mapping[str, Any], timeout_s: float, start_wait_s: float = 2.0
         except RuntimeUnavailable as exc:
             last = exc
     raise RuntimeUnavailable(f"runtime did not start in {start_wait_s}s: {last}")
+
+
+class ViewFailed(Exception):
+    """The runtime answered a view request with an error; `code` is unknown_session, bad_request,
+    outdated_runtime or runtime_error."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def view(name: str, start: bool = True, **params: Any) -> Any:
+    """Ask the runtime for a read-only view (see mitl.views) and return its data.
+
+    With start, a runtime that is down is started first; without it, RuntimeUnavailable is raised at once.
+    Views never count as activity, so they do not keep an idle runtime alive.
+    """
+    payload = {"op": "view", "view": name, **params}
+    reply = call(payload, timeout_s=15.0, start_wait_s=60.0) if start else request(payload, timeout_s=15.0)
+    if "error" not in reply:
+        return reply["data"]
+    if str(reply["error"]).startswith("unknown op"):
+        raise ViewFailed("outdated_runtime", "The running MITL runtime predates this command. Run `mitl stop`, then retry.")
+    raise ViewFailed(str(reply.get("code", "runtime_error")), str(reply["error"]))
