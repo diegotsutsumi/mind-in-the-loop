@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Sequence
 
 from .domain import Move
 from .store import SessionStore
@@ -65,13 +65,21 @@ def take(store: SessionStore, point: Point, *, shadow: bool, paused: bool, floor
     paced: List[Move] = []
     if point == "prompt":
         kept = [m for m in chosen if m.kind == "development" and m.status == "kept"]
-        delivered_dev = [m for m in kept if m.practice not in prev_practices]
-        deduped = [m for m in kept if m.practice in prev_practices]
+        # Recency override: among competing kept moves, deliver the most significant (by the
+        # trace's gate); recency breaks ties. The others are superseded, not delivered.
+        winner = most_significant(store, kept)
+        superseded.extend([m for m in kept if m is not winner])
+        if winner is not None:
+            if winner.practice in prev_practices:
+                deduped.append(winner)
+            else:
+                delivered_dev.append(winner)
         held = [m for m in chosen if m.kind == "development" and m.status in ("pending", "held")]
     else:
-        development = [m for m in chosen if m.kind == "development"][-1:]
-        superseded = [m for m in chosen if m.kind == "development" and m not in development]
-        delivered_dev = development
+        development = [m for m in chosen if m.kind == "development"]
+        winner = most_significant(store, development)
+        superseded = [m for m in development if m is not winner]
+        delivered_dev = [winner] if winner is not None else []
     resend = [] if floors_only else [m for m in standing if m not in new_standing]
     if not floors_only and point == "prompt":
         resend, paced = [], []
@@ -127,6 +135,22 @@ def _within_pace(store: SessionStore, move: Move, prompt_point: int, every: int)
         default=0,
     )
     return prompt_point - last < every
+
+
+def gate_significance(store: SessionStore, move: Move) -> int:
+    """A move's significance is its trace's gate: 'off' or unknown is 0, 'on' with more criteria is stronger."""
+    if move.trace_id is None:
+        return 0
+    gate = store.latest(move.trace_id, "trace.gate")
+    if gate is None or gate.body.get("suggested") == "off":
+        return 0
+    return 1 + len(gate.body.get("criteria", []))
+
+
+def most_significant(store: SessionStore, moves: Sequence[Move]) -> Optional[Move]:
+    """The strongest move (highest trace gate); recency breaks ties (the later-created move wins)."""
+    best = max(enumerate(moves), key=lambda pair: (gate_significance(store, pair[1]), pair[0])) if moves else None
+    return best[1] if best is not None else None
 
 
 def expire_for_trace(store: SessionStore, trace_id: str) -> None:
