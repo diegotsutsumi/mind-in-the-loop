@@ -84,6 +84,7 @@ def build_call(
     closing: bool,
     new_prompt: Optional[str] = None,
     pending: Optional[Mapping[str, Any]] = None,
+    recent_person: Sequence[str] = (),
 ) -> AgentCall:
     kind = template.kind(kind_id) or {}
     wanted = {p for c in found for p in c.practices} | set(spec["coverage"]["at_any_cell"])
@@ -113,6 +114,8 @@ def build_call(
     if new_prompt is not None:
         parts.append(block("PENDING_MOVE", pending or "none"))
         parts.append(block("NEW_PROMPT", new_prompt))
+        if recent_person:
+            parts.append(block("RECENT_PERSON_MESSAGES", list(recent_person)))
     return AgentCall("recommender", model, system, "\n\n".join(parts), SCHEMA, timeout_s)
 
 

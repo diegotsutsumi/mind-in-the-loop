@@ -21,6 +21,7 @@ log = logging.getLogger("mitl.orchestrator")
 
 LIVE_STATES = ("open", "closing", "delegated")
 RECENT_UNASSIGNED = 10
+FAST_PATH_RECENT = 3
 
 
 def _sentence_tail(text: str) -> str:
@@ -332,7 +333,8 @@ class Orchestrator:
 
     async def _recommend(self, store: SessionStore, template: Template, state: session.SessionState,
                          settings: Mapping[str, Any], trace: Trace, evaluation_ids: Sequence[str], closing: bool,
-                         new_prompt: Optional[str] = None, fast: bool = False) -> None:
+                         new_prompt: Optional[str] = None, fast: bool = False,
+                         recent_person: Sequence[str] = ()) -> None:
         level = self.level_for(state, template, trace)
         situation = store.latest(trace.id, "situation")
         if level == "light" or state.paused:
@@ -363,6 +365,7 @@ class Orchestrator:
             found=found, standing=standing, recent=recent,
             closing=closing, new_prompt=new_prompt,
             pending={"id": pending.id, "text": pending.text, "practice": pending.practice} if pending else None,
+            recent_person=recent_person,
         )
         try:
             output = await self._call(call, recommender.make_check(self.spec, found, fast, pending is not None,
@@ -425,8 +428,9 @@ class Orchestrator:
         if point == "prompt" and prompt and settings["fast_path"] and not state.paused:
             trace = next((t for t in reversed(store.traces(["open"])) if store.latest(t.id, "cognition_reading")), None)
             if trace is not None and self.level_for(state, template, trace) != "light":
+                recent_person = [event.content for event in store.recent_person(FAST_PATH_RECENT)]
                 task = asyncio.ensure_future(self._recommend(store, template, state, settings, trace, [], False,
-                                                             new_prompt=prompt, fast=True))
+                                                             new_prompt=prompt, fast=True, recent_person=recent_person))
                 try:
                     await asyncio.wait_for(asyncio.shield(task), max(0.0, deadline - loop.time()))
                 except asyncio.TimeoutError:

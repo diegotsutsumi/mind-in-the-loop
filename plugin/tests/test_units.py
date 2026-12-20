@@ -21,6 +21,7 @@ from mitl.record import ProfileCell
 from mitl.redact import redact
 from mitl.schema import errors
 from mitl.spec import SpecError, apply_overrides, load_spec, load_template, validate_template
+from mitl.store import SessionStore
 from tests.helpers import IsolatedHome
 
 SPEC = load_spec()
@@ -109,6 +110,38 @@ class SpecPackTest(unittest.TestCase):
             with mock.patch("mitl.paths.spec_dir", lambda version: Path(root) / version), \
                     self.assertRaisesRegex(SpecError, "briefs/evaluator.md"):
                 load_spec("9.9.9")
+
+
+class RecentPersonTest(IsolatedHome):
+    def _fast_call(self, new_prompt: str, recent_person=()):
+        return recommender.build_call(
+            spec=SPEC, template=load_template("software-engineering"), kind_id="code-review", model="haiku",
+            timeout_s=20, level="standard", situation={}, markers=[], found=[], standing=[], recent=[], closing=False,
+            new_prompt=new_prompt, recent_person=list(recent_person),
+        )
+
+    def test_fast_path_carries_the_recent_person_messages(self):
+        call = self._fast_call("why the exception?", ["it was a one-off", "that does not apply here"])
+        self.assertIn("RECENT_PERSON_MESSAGES", call.prompt)
+        self.assertIn("it was a one-off", call.prompt)
+        self.assertIn("that does not apply here", call.prompt)
+
+    def test_omits_the_block_when_there_are_no_recent_person_messages(self):
+        call = self._fast_call("ship it")
+        self.assertNotIn("RECENT_PERSON_MESSAGES", call.prompt)
+
+    def test_store_recent_person_returns_the_last_n_person_events(self):
+        store = SessionStore("k")
+        store.append_events([
+            ev("e1", "person", "first prompt"),
+            ev("e2", "ai", "did the work"),
+            ev("e3", "person", "questioning this"),
+            ev("e4", "ai", "responded"),
+            ev("e5", "person", "still questioning"),
+        ])
+        recent = store.recent_person(2)
+        self.assertEqual([e.id for e in recent], ["e3", "e5"])
+        self.assertTrue(all(e.actor == "person" for e in recent))
 
 
 class TemplateTest(IsolatedHome):
