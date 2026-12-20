@@ -85,7 +85,7 @@ External systems: the **Host**, the agentic tool whose hooks the Adapter is wire
 ### Adapter relies on Runtime
 
 - **Structure:** requests over the runtime's Unix socket, readable only by the person's account: ingest, steer at a delivery point with a time budget, and off; specification owned by `plugin/mitl/server.py` and `plugin/mitl/client.py`.
-- **Behaviour:** a steer request MUST answer within its budget with the moves due, or none; in shadow mode or while paused it answers none. Off MUST drop the session's open traces unread. A runtime that is down is started by the Adapter, which does not wait for it on events that need no answer.
+- **Behaviour:** a steer request MUST answer within its budget with the moves due, or none; in shadow mode or while paused it answers none. Off MUST drop the session's open traces unread. A runtime that is down is started by the Adapter, which does not wait for it on events that need no answer. A development move queued before a prompt MUST be checked against that prompt before it is delivered: one that no longer fits is held for a later delivery point or lifted, and the reason is recorded so `/mitl why` and the review page show it; floor flags are exempt, and the check is for fit at the live moment, not for a decision the prompt has settled.
 - **Non-functional:** prompt budget 5 s, tool budget 2 s.
 - **Implicit:** a move in the answer has passed the guard and never names a reading, score or record content.
 
