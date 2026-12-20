@@ -1,6 +1,6 @@
 {
   "id": "software-engineering",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "spec": "0.4",
   "owners": ["mind-in-the-loop maintainers"],
   "description": "Software engineering with a coding assistant: reviewing AI-written changes, designing services, and incident postmortems. Built from the software engineering domain test.",
@@ -57,7 +57,7 @@
           {"id": "design-composed", "what": "Design composed from components and patterns", "maps_to": ["create.structure"]},
           {"id": "options-related", "what": "Options and consequences related, including negative ones", "maps_to": ["decide.structure"]},
           {"id": "rationale-reversal", "what": "Decision rationale and what would reverse it", "maps_to": ["decide.argument"]},
-          {"id": "adr-format", "what": "ADR has title, status and the team's template", "procedural": true}
+          {"id": "adr-format", "what": "ADR follows the team's ADR template", "procedural": true}
         ],
         "later_metrics": ["scenarios-met-in-production"]
       },

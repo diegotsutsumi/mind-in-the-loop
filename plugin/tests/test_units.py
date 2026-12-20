@@ -117,6 +117,17 @@ class TemplateTest(IsolatedHome):
         self.assertEqual(template.demand("code-review")["reason.argument"], "adequate")
         self.assertEqual([f["id"] for f in template.floors("code-review")], ["ci-green"])
 
+    def test_floor_criterion_states_the_fields_practice_not_one_teams_convention(self):
+        template = load_template("software-engineering")
+        by_id = {f["id"]: f for f in template.floors("design")}
+        self.assertIn("adr-format", by_id)
+        self.assertEqual(by_id["adr-format"]["what"], "ADR follows the team's ADR template")
+        for floor in template.floors("design"):
+            self.assertNotIn(
+                "status", floor["what"].lower(),
+                f"floor {floor['id']} claims a convention some teams omit: {floor['what']}",
+            )
+
     def test_validation_finds_structural_problems(self):
         directory = paths.BUNDLED_TEMPLATES / "software-engineering"
         data = read_json(directory / "template.json")
