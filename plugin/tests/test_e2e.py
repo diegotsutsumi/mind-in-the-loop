@@ -28,7 +28,7 @@ class EndToEndTest(unittest.TestCase):
             "MITL_CLAUDE_BIN": str(FAKE),
             "MITL_FAKE_LOG": str(Path(self.home) / "agents.log"),
         }
-        (Path(self.home) / "config.json").write_text(json.dumps({"fast_path": False}))
+        (Path(self.home) / "config.json").write_text(json.dumps({"fast_path": True}))
 
     def tearDown(self) -> None:
         self.mitl("stop")

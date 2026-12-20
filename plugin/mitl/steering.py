@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List, Literal, Optional
+from typing import Dict, List, Literal, Optional
 
 from .domain import Move
 from .store import SessionStore
@@ -29,11 +29,20 @@ class Delivery:
         return "\n\n".join(move.render() for move in self.moves)
 
 
-def take(store: SessionStore, point: Point, *, shadow: bool, paused: bool, floors_only: bool) -> Delivery:
-    """Pick the moves due at a delivery point and record their delivery. Paused sessions get nothing."""
+HELD_REASON = "held: the fast path did not keep this move at the prompt; it is re-checked at the next delivery point"
+
+
+def take(store: SessionStore, point: Point, *, shadow: bool, paused: bool, floors_only: bool,
+         held_reason: str = HELD_REASON) -> Delivery:
+    """Pick the moves due at a delivery point and record their delivery. Paused sessions get nothing.
+
+    At a prompt point a development move is delivered only if the fast path kept it this prompt
+    (status "kept"); a pending one is held for the next delivery point. Floors and standing moves
+    are not held.
+    """
     if paused:
         return Delivery([], [])
-    pending = store.moves(["pending"])
+    pending = store.moves(["pending", "kept", "held"])
     standing = [m for m in store.moves(["delivered"]) if m.kind in STANDING_KINDS] if point == "prompt" else []
 
     def due(move: Move) -> bool:
@@ -45,17 +54,28 @@ def take(store: SessionStore, point: Point, *, shadow: bool, paused: bool, floor
 
     chosen = [m for m in pending if due(m)]
     floors = [m for m in chosen if m.kind == "floor"]
-    development = [m for m in chosen if m.kind == "development"][-1:]
-    superseded = [m for m in chosen if m.kind == "development" and m not in development]
     new_standing = [m for m in chosen if m.kind in STANDING_KINDS]
+    delivered_dev: List[Move] = []
+    held: List[Move] = []
+    superseded: List[Move] = []
+    if point == "prompt":
+        delivered_dev = [m for m in chosen if m.kind == "development" and m.status == "kept"]
+        held = [m for m in chosen if m.kind == "development" and m.status in ("pending", "held")]
+    else:
+        development = [m for m in chosen if m.kind == "development"][-1:]
+        superseded = [m for m in chosen if m.kind == "development" and m not in development]
+        delivered_dev = development
     resend = [] if floors_only else [m for m in standing if m not in new_standing]
-    to_send = floors + development + new_standing + resend
+    to_send = floors + delivered_dev + new_standing + resend
 
     with store.transaction():
         for move in superseded:
             store.set_move_status(move.id, "superseded")
             _note(store, move, "superseded")
-        for move in floors + development + new_standing:
+        for move in held:
+            store.set_move_status(move.id, "held")
+            _note(store, move, "held", held_reason)
+        for move in floors + delivered_dev + new_standing:
             status = "shadow" if shadow else "delivered"
             store.set_move_status(move.id, status)
             _note(store, move, status)
@@ -88,5 +108,13 @@ def lift(store: SessionStore, move_id: str) -> Optional[Move]:
     return move
 
 
-def _note(store: SessionStore, move: Move, status: str) -> None:
-    store.annotate(move.trace_id, "delivery", "steering_queue", {"move": move.id, "status": status})
+def _note(store: SessionStore, move: Move, status: str, detail: Optional[str] = None) -> None:
+    body: Dict[str, str] = {"move": move.id, "status": status}
+    if detail is not None:
+        body["detail"] = detail
+    store.annotate(move.trace_id, "delivery", "steering_queue", body)
+
+
+def note(store: SessionStore, move: Move, status: str, detail: Optional[str] = None) -> None:
+    """Record a delivery outcome on a move so /mitl why and the UI can show it."""
+    _note(store, move, status, detail)

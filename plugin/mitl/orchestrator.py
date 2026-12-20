@@ -349,9 +349,9 @@ class Orchestrator:
         )
         if not found:
             return
-        live = store.moves(["pending", "delivered"], trace_id=trace.id)
+        live = store.moves(["pending", "delivered", "held"], trace_id=trace.id)
         standing = [{"id": m.id, "text": m.text} for m in live if m.kind == "standing"]
-        pending = next((m for m in reversed(live) if m.status == "pending" and m.kind == "development"), None)
+        pending = next((m for m in reversed(live) if m.status in ("pending", "held") and m.kind == "development"), None)
         recent = [{"id": m.id, "practice": m.practice, "text": m.text, "status": m.status}
                   for m in store.moves(trace_id=trace.id)[-5:]]
         model = settings["models"]["recommender_fast" if fast else "recommender"]
@@ -382,8 +382,13 @@ class Orchestrator:
         with store.transaction():
             for move_id in output["lift"]:
                 steering.lift(store, move_id)
-            if output["decision"] == "none" and fast and pending is not None:
-                store.set_move_status(pending.id, "superseded")
+            if fast and pending is not None:
+                if output["decision"] == "none":
+                    store.set_move_status(pending.id, "superseded")
+                    steering.note(store, pending, "superseded",
+                                  "the new prompt makes this move no longer fit; the fast path returned none")
+                elif output["decision"] == "keep":
+                    store.set_move_status(pending.id, "kept")
             if output["decision"] != "move":
                 return
             kind: MoveKind = "standing" if output["standing"] else "development"
@@ -399,7 +404,11 @@ class Orchestrator:
                 id=new_id("mv"), session=store.key, trace_id=trace.id, kind=kind, practice=candidate.practice,
                 text=candidate.text, deliver_at="next_prompt" if closing else output["deliver_at"],
                 expires="next_delivery" if closing else output["expires"], decision_id=decision.id,
+                status="kept" if fast and kind == "development" else "pending",
             ))
+            if fast and pending is not None:
+                store.set_move_status(pending.id, "superseded")
+                steering.note(store, pending, "superseded", "replaced by a move the fast path chose for this prompt")
 
     @staticmethod
     def _disputed_cells(store: SessionStore, trace_id: str, reading_id: Optional[str]) -> List[str]:
