@@ -12,6 +12,7 @@ DEFAULTS: Dict[str, Any] = {
     "template": "software-engineering",
     "shadow": False,
     "fast_path": True,
+    "standing_resend_every": 3,
     "budgets_ms": {"prompt": 5000, "tool": 2000},
     "models": {
         "tracer": "haiku",

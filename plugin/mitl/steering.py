@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from .domain import Move
 from .store import SessionStore
@@ -33,15 +33,18 @@ HELD_REASON = "held: the fast path did not keep this move at the prompt; it is r
 
 
 def take(store: SessionStore, point: Point, *, shadow: bool, paused: bool, floors_only: bool,
-         held_reason: str = HELD_REASON) -> Delivery:
+         held_reason: str = HELD_REASON, standing_resend_every: int = 3) -> Delivery:
     """Pick the moves due at a delivery point and record their delivery. Paused sessions get nothing.
 
     At a prompt point a development move is delivered only if the fast path kept it this prompt
-    (status "kept"); a pending one is held for the next delivery point. Floors and standing moves
-    are not held.
+    (status "kept"); a pending one is held for the next delivery point. The same practice is never
+    delivered on two consecutive prompts (AC4), and a standing move is re-sent at most once every
+    ``standing_resend_every`` prompts (AC3). Floors and standing moves that are not re-sent are not held.
     """
     if paused:
         return Delivery([], [])
+    prompt_point = store.next_prompt_point() if point == "prompt" else 0
+    prev_practices = _practices_at_prompt(store, prompt_point) if point == "prompt" else set()
     pending = store.moves(["pending", "kept", "held"])
     standing = [m for m in store.moves(["delivered"]) if m.kind in STANDING_KINDS] if point == "prompt" else []
 
@@ -57,32 +60,73 @@ def take(store: SessionStore, point: Point, *, shadow: bool, paused: bool, floor
     new_standing = [m for m in chosen if m.kind in STANDING_KINDS]
     delivered_dev: List[Move] = []
     held: List[Move] = []
+    deduped: List[Move] = []
     superseded: List[Move] = []
+    paced: List[Move] = []
     if point == "prompt":
-        delivered_dev = [m for m in chosen if m.kind == "development" and m.status == "kept"]
+        kept = [m for m in chosen if m.kind == "development" and m.status == "kept"]
+        delivered_dev = [m for m in kept if m.practice not in prev_practices]
+        deduped = [m for m in kept if m.practice in prev_practices]
         held = [m for m in chosen if m.kind == "development" and m.status in ("pending", "held")]
     else:
         development = [m for m in chosen if m.kind == "development"][-1:]
         superseded = [m for m in chosen if m.kind == "development" and m not in development]
         delivered_dev = development
     resend = [] if floors_only else [m for m in standing if m not in new_standing]
+    if not floors_only and point == "prompt":
+        resend, paced = [], []
+        for move in standing:
+            if move in new_standing:
+                continue
+            if move.practice in prev_practices or _within_pace(store, move, prompt_point, standing_resend_every):
+                paced.append(move)
+            else:
+                resend.append(move)
     to_send = floors + delivered_dev + new_standing + resend
 
     with store.transaction():
         for move in superseded:
             store.set_move_status(move.id, "superseded")
-            _note(store, move, "superseded")
+            _note(store, move, "superseded", prompt_point=prompt_point if point == "prompt" else None)
         for move in held:
             store.set_move_status(move.id, "held")
-            _note(store, move, "held", held_reason)
-        for move in floors + delivered_dev + new_standing:
+            _note(store, move, "held", held_reason, prompt_point=prompt_point if point == "prompt" else None)
+        for move in deduped:
+            store.set_move_status(move.id, "held")
+            _note(store, move, "held", "held: the practice was delivered on the previous prompt",
+                 prompt_point=prompt_point if point == "prompt" else None)
+        for move in floors + delivered_dev + new_standing + resend:
             status = "shadow" if shadow else "delivered"
             store.set_move_status(move.id, status)
-            _note(store, move, status)
+            _note(store, move, status, prompt_point=prompt_point if point == "prompt" else None)
+        for move in paced:
+            _note(store, move, "held",
+                 f"held: the standing move is paced to every {standing_resend_every} prompts",
+                 prompt_point=prompt_point)
 
     if shadow:
         return Delivery([], to_send)
     return Delivery(to_send, [])
+
+
+def _practices_at_prompt(store: SessionStore, prompt_point: int) -> set:
+    """The practices delivered on the prompt point immediately before ``prompt_point``."""
+    return {
+        a.body.get("practice")
+        for a in store.annotations(types=["delivery"])
+        if a.body.get("prompt_point") == prompt_point - 1 and a.body.get("status") in ("delivered", "shadow")
+        and a.body.get("practice") is not None
+    }
+
+
+def _within_pace(store: SessionStore, move: Move, prompt_point: int, every: int) -> bool:
+    """True when a standing move was delivered within ``every - 1`` prompt points of this one."""
+    last = max(
+        (a.body.get("prompt_point", 0) for a in store.annotations(move.trace_id, ["delivery"])
+         if a.body.get("status") in ("delivered", "shadow")),
+        default=0,
+    )
+    return prompt_point - last < every
 
 
 def expire_for_trace(store: SessionStore, trace_id: str) -> None:
@@ -108,10 +152,13 @@ def lift(store: SessionStore, move_id: str) -> Optional[Move]:
     return move
 
 
-def _note(store: SessionStore, move: Move, status: str, detail: Optional[str] = None) -> None:
-    body: Dict[str, str] = {"move": move.id, "status": status}
+def _note(store: SessionStore, move: Move, status: str, detail: Optional[str] = None,
+          prompt_point: Optional[int] = None) -> None:
+    body: Dict[str, Any] = {"move": move.id, "status": status, "practice": move.practice}
     if detail is not None:
         body["detail"] = detail
+    if prompt_point is not None:
+        body["prompt_point"] = prompt_point
     store.annotate(move.trace_id, "delivery", "steering_queue", body)
 
 

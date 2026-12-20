@@ -444,7 +444,8 @@ class Orchestrator:
                     log.exception("fast path failed for %s", key)
         shadow = bool(state.shadow if state.shadow is not None else settings["shadow"])
         delivery = steering.take(store, "prompt" if point == "prompt" else "tool", shadow=shadow,
-                                 paused=state.paused, floors_only=False)
+                                 paused=state.paused, floors_only=False,
+                                 standing_resend_every=settings.get("standing_resend_every", 3))
         if delivery.moves:
             parts.append(delivery.render())
         return SteerResult("\n\n".join(parts), self._notices() if point == "prompt" else [])
