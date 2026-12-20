@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import unittest
-from mitl import session, steering
+
+from mitl import steering
 from mitl.domain import Move
 from mitl.store import SessionStore
 from tests.helpers import IsolatedHome
+
 
 class SteeringDeliveryTest(IsolatedHome):
     def test_move_is_delivered_and_rendered_in_context(self):
