@@ -1,0 +1,35 @@
+{
+  "looks_for": {
+    "frame": {
+      "structure": "Factors and stakeholders integrated into one problem definition",
+      "language": "Naming the problem precisely, separating it from its symptoms",
+      "argument": "Why this framing beats the alternatives"
+    },
+    "reason": {
+      "structure": "Steps linked into a chain, not listed side by side",
+      "language": "Terms used consistently across the chain",
+      "argument": "Valid warrants; inferences that hold"
+    },
+    "judge": {
+      "structure": "Several criteria weighed together",
+      "language": "Criteria defined clearly enough to apply",
+      "argument": "Confidence matched to evidence"
+    },
+    "decide": {
+      "structure": "Options and trade-offs related to each other",
+      "language": "Options and consequences named without ambiguity",
+      "argument": "Rationale stated, plus what would reverse the decision"
+    },
+    "create": {
+      "structure": "Distant ideas recombined into something coherent",
+      "language": "New concepts coined with clear boundaries",
+      "argument": "The case for why the idea works and is worth doing",
+      "novelty": "Departure from obvious or existing solutions while staying coherent and useful"
+    },
+    "monitor": {
+      "structure": "Own errors connected into patterns",
+      "language": "Naming one's own thinking moves",
+      "argument": "Changes of mind justified, not just made"
+    }
+  }
+}

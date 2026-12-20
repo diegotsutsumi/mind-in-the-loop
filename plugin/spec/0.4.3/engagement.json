@@ -1,0 +1,22 @@
+{
+  "human_roles": {
+    "engaged": "The work needs the person's mind; the framework observes, reads and steers",
+    "delegated": "The AI does the work end to end; the framework checks floors only and the working agent surfaces only failed checks"
+  },
+  "zombie_trace": {
+    "situation": "ai_doing_everything",
+    "min_share_outcome_ahead": 0.5,
+    "eroding_at_least_enhancing": true
+  },
+  "zombie_pattern": {
+    "min_closed_traces": 4,
+    "window_traces": 6,
+    "min_zombie_share": 0.75
+  },
+  "proposals": {
+    "delegate": "Outcomes meet the quality measure, floors pass, and the work is delegable: the AI does this work without the person",
+    "re_engage": "Outcomes fall short, or the work is not delegable: raise engagement for this kind of work",
+    "take_back": "A delegated kind of work fails its floors: return it to engaged"
+  },
+  "note": "Thresholds are interim; Foundations lists the zombie engagement threshold as open."
+}
