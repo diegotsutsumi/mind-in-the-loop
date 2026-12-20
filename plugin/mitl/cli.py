@@ -37,14 +37,22 @@ def main(argv: List[str]) -> int:
     if argv[0] == "serve":
         from . import bootstrap
 
-        bootstrap.ensure_runtime(["serve"])
+        try:
+            bootstrap.ensure_runtime(["serve"])
+        except bootstrap.SetupFailed as exc:
+            print(exc, file=sys.stderr)
+            return 1
         from . import server
 
         return server.serve()
     if argv[0] == "setup":
         from . import bootstrap
 
-        print(f"DuckDB runtime ready: {bootstrap.install(verbose=True)}")
+        try:
+            print(f"DuckDB runtime ready: {bootstrap.install(verbose=True, explicit=True)}")
+        except bootstrap.SetupFailed as exc:
+            print(exc, file=sys.stderr)
+            return 1
         return 0
     if argv[0] == "stop":
         try:

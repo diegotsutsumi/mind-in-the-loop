@@ -48,7 +48,7 @@ python3 -I "$(ls -td ~/.claude/plugins/cache/mind-in-the-loop/mitl/*/ | head -1)
 
 Run `/reload-plugins` in open sessions. Turning on auto-update for the marketplace in `/plugin` does the first two steps for you. See [Install plugins](https://code.claude.com/docs/en/plugins/install.md).
 
-The first runtime start creates `~/.mitl/venv` with `duckdb==1.4.5`, which takes about 5 s. Run `bin/mitl setup` to do it ahead of time. Requires `python3` 3.9 or later and the `claude` CLI on `PATH`.
+The first runtime start creates `~/.mitl/venv` with `duckdb==1.4.5`, which takes about 5 s. Run `bin/mitl setup` to do it ahead of time. Requires a Python 3.9 to 3.14 and the `claude` CLI on `PATH`; setup picks a Python DuckDB ships a build for.
 
 ## Commands
 

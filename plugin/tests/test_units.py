@@ -10,6 +10,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import Optional
 from unittest import mock
 
 from mitl import client, commands_local, hook, paths, session, spool
@@ -400,6 +401,269 @@ class AgentChecksTest(unittest.TestCase):
         self.assertEqual(check({**base, "practice": "structured_critique"}), [])
         self.assertTrue(check({**base, "decision": "keep"}))
         self.assertTrue(check({**base, "lift": ["mv_unknown"]}))
+
+
+class BootstrapTest(IsolatedHome):
+    """Setup installs DuckDB with a Python that DuckDB ships a build for, whichever Python launched it."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.bin = Path(self._home) / "bin"
+        self.versions: dict = {}
+        self.installs: list = []
+
+    def python(self, name: str, minor: Optional[int], folder: str = "bin") -> str:
+        path = Path(self._home) / folder / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("")
+        path.chmod(0o755)
+        self.versions[str(path)] = minor
+        return str(path)
+
+    def setup_with(self, launcher: str, wheels_for: set, builds_for: Optional[set] = None, broken: Optional[set] = None,
+                   developer_tools: bool = True, no_venv: Optional[set] = None, explicit: bool = False):
+        from mitl import bootstrap
+
+        venv_maker: list = []
+
+        def run(argv, **_):
+            if argv[0] in (broken or set()):
+                raise OSError(8, "Exec format error")
+            if argv[0] == "xcode-select":
+                return mock.Mock(returncode=0 if developer_tools else 2)
+            if argv[1:3] == ["-I", "-c"]:
+                minor = self.versions.get(argv[0])
+                return mock.Mock(returncode=0 if minor is not None else 1, stdout=f"3 {minor}\n" if minor else "")
+            if argv[1:3] == ["-m", "venv"]:
+                if argv[0] in (no_venv or set()):
+                    return mock.Mock(returncode=1)
+                venv_maker.append(argv[0])
+                return mock.Mock(returncode=0)
+            if argv[1:4] == ["-m", "pip", "install"]:
+                wheels = "--only-binary" in argv
+                self.installs.append((venv_maker[-1], "wheel" if wheels else "source"))
+                ok = venv_maker[-1] in (wheels_for if wheels else (builds_for or set()))
+                return mock.Mock(returncode=0 if ok else 1)
+            return mock.Mock(returncode=1)
+
+        with mock.patch.object(bootstrap.sys, "executable", launcher), \
+                mock.patch.dict(os.environ, {"PATH": f"{self.bin}:{Path(self._home) / 'usr-bin'}"}), \
+                mock.patch.object(bootstrap.subprocess, "run", side_effect=run):
+            return bootstrap.install(explicit=explicit)
+
+    def test_the_launching_python_is_used_when_duckdb_supports_it(self) -> None:
+        launcher = self.python("python3.12", 12)
+        self.python("python3.13", 13)
+        self.assertEqual(self.setup_with(launcher, {launcher}), Path(self._home) / "venv" / "bin" / "python")
+        self.assertEqual(self.installs, [(launcher, "wheel")])
+
+    def test_another_python_is_used_when_duckdb_has_no_build_for_the_launching_one(self) -> None:
+        launcher = self.python("python3.15", 15)
+        supported = self.python("python3.13", 13)
+        self.python("python3.12", 12)
+        self.setup_with(launcher, {supported})
+        self.assertEqual(self.installs, [(supported, "wheel")])
+
+    def test_a_python3_later_on_path_is_used_when_an_earlier_one_is_too_new(self) -> None:
+        launcher = self.python("python3.15", 15)
+        (self.bin / "python3").symlink_to(launcher)
+        supported = self.python("python3", 9, folder="usr-bin")
+        self.setup_with(launcher, {supported})
+        self.assertEqual(self.installs, [(supported, "wheel")])
+
+    def test_pythons_that_do_not_run_are_skipped(self) -> None:
+        launcher = self.python("python3.13", 13)
+        supported = self.python("python3.12", 12)
+        self.setup_with(launcher, {supported}, broken={launcher})
+        self.assertEqual(self.installs, [(supported, "wheel")])
+
+    def test_a_launcher_without_a_known_path_is_skipped(self) -> None:
+        supported = self.python("python3.12", 12)
+        self.setup_with("", {supported})
+        self.assertEqual(self.installs, [(supported, "wheel")])
+
+    def test_the_next_python_is_tried_when_pip_finds_no_build_for_one(self) -> None:
+        launcher = self.python("python3.13", 13)
+        other = self.python("python3.12", 12)
+        self.setup_with(launcher, {other})
+        self.assertEqual(self.installs, [(launcher, "wheel"), (other, "wheel")])
+
+    def test_shims_of_one_version_manager_count_as_different_pythons(self) -> None:
+        manager = self.python("manager", None, folder="shims-target")
+        (self.bin).mkdir(exist_ok=True)
+        (self.bin / "python3.14").symlink_to(manager)
+        (self.bin / "python3.12").symlink_to(manager)
+        self.versions[str(self.bin / "python3.14")] = 14
+        self.versions[str(self.bin / "python3.12")] = 12
+        self.setup_with(manager, {str(self.bin / "python3.12")})
+        self.assertEqual(self.installs, [(str(self.bin / "python3.14"), "wheel"), (str(self.bin / "python3.12"), "wheel")])
+
+    def test_links_to_one_python_count_once(self) -> None:
+        launcher = self.python("python3.12", 12)
+        (self.bin / "python3").symlink_to(launcher)
+        self.versions[str(self.bin / "python3")] = 12
+        from mitl import bootstrap
+
+        with self.assertRaises(bootstrap.SetupFailed):
+            self.setup_with(launcher, set())
+        self.assertEqual(self.installs, [(launcher, "wheel")])
+
+    def test_mitl_setup_builds_from_source_when_no_python_can_install_a_build(self) -> None:
+        launcher = self.python("python3.12", 12)
+        other = self.python("python3.11", 11)
+        self.setup_with(launcher, set(), builds_for={launcher}, explicit=True)
+        self.assertEqual(self.installs, [(launcher, "wheel"), (other, "wheel"), (launcher, "source")])
+
+    def test_a_background_start_never_builds_from_source(self) -> None:
+        from mitl import bootstrap
+
+        launcher = self.python("python3.12", 12)
+        with self.assertRaises(bootstrap.SetupFailed) as failed:
+            self.setup_with(launcher, set(), builds_for={launcher})
+        self.assertEqual(self.installs, [(launcher, "wheel")])
+        self.assertIn("run `mitl setup`, which also builds DuckDB from source", str(failed.exception))
+
+    def test_the_next_python_makes_the_virtualenv_when_one_cannot(self) -> None:
+        launcher = self.python("python3.12", 12)
+        other = self.python("python3.11", 11)
+        self.setup_with(launcher, {other}, no_venv={launcher})
+        self.assertEqual(self.installs, [(other, "wheel")])
+
+    def test_setup_says_to_install_venv_when_no_python_can_make_one(self) -> None:
+        from mitl import bootstrap
+
+        launcher = self.python("python3.12", 12)
+        with self.assertRaises(bootstrap.SetupFailed) as failed:
+            self.setup_with(launcher, {launcher}, no_venv={launcher})
+        self.assertIn("python3-venv", str(failed.exception))
+
+    def test_setup_says_which_python_to_install_when_none_is_supported(self) -> None:
+        from mitl import bootstrap
+
+        launcher = self.python("python3.15", 15)
+        with self.assertRaises(bootstrap.SetupFailed) as failed:
+            self.setup_with(launcher, {launcher}, builds_for={launcher})
+        self.assertEqual(self.installs, [])
+        self.assertIn(f"{launcher} (3.15)", str(failed.exception))
+        self.assertIn("Python 3.9 to 3.14", str(failed.exception))
+
+    def test_setup_points_at_pip_not_python_when_a_supported_python_fails(self) -> None:
+        from mitl import bootstrap
+
+        launcher = self.python("python3.12", 12)
+        for explicit in (False, True):
+            with self.subTest(explicit=explicit), self.assertRaises(bootstrap.SetupFailed) as failed:
+                self.setup_with(launcher, set(), explicit=explicit)
+            self.assertIn("pip could not install", str(failed.exception))
+            self.assertIn("connection to PyPI", str(failed.exception))
+            self.assertNotIn("Install", str(failed.exception))
+
+    def test_a_failed_background_setup_is_not_tried_again_until_its_cooldown_ends(self) -> None:
+        from mitl import bootstrap
+
+        launcher = self.python("python3.12", 12)
+        with self.assertRaises(bootstrap.SetupFailed) as first:
+            self.setup_with(launcher, set())
+        self.installs.clear()
+        with self.assertRaises(bootstrap.SetupFailed) as again:
+            self.setup_with(launcher, {launcher})
+        self.assertEqual(self.installs, [])
+        self.assertEqual(str(again.exception), str(first.exception))
+        expired = time.time() - bootstrap.RETRY_AFTER_S - 1
+        os.utime(paths.run_dir() / "setup-failed", (expired, expired))
+        self.setup_with(launcher, {launcher})
+        self.assertEqual(self.installs, [(launcher, "wheel")])
+
+    def test_mitl_setup_tries_at_once_after_a_failed_background_setup(self) -> None:
+        from mitl import bootstrap
+
+        launcher = self.python("python3.12", 12)
+        with self.assertRaises(bootstrap.SetupFailed):
+            self.setup_with(launcher, set())
+        self.installs.clear()
+        self.setup_with(launcher, {launcher}, explicit=True)
+        self.assertEqual(self.installs, [(launcher, "wheel")])
+        self.assertFalse((paths.run_dir() / "setup-failed").exists())
+
+    def test_a_background_setup_does_not_wait_for_one_under_way(self) -> None:
+        import fcntl
+
+        from mitl import bootstrap
+
+        launcher = self.python("python3.12", 12)
+        paths.ensure_private_dir(paths.run_dir())
+        with open(paths.run_dir() / "bootstrap.lock", "w") as other:
+            fcntl.flock(other, fcntl.LOCK_EX)
+            with self.assertRaises(bootstrap.SetupFailed) as failed:
+                self.setup_with(launcher, {launcher})
+        self.assertIn("being set up by another process", str(failed.exception))
+        self.assertEqual(self.installs, [])
+
+    def test_the_macos_python_stub_is_used_only_with_the_developer_tools(self) -> None:
+        from mitl import bootstrap
+
+        launcher = self.python("python3.15", 15)
+        stub = self.python("python3", 9, folder="usr-bin")
+        for tools, expected in ((False, []), (True, [(stub, "wheel")])):
+            self.installs.clear()
+            (paths.run_dir() / "setup-failed").unlink(missing_ok=True)
+            with self.subTest(tools=tools), mock.patch.object(bootstrap, "MACOS_PYTHON_STUB", stub), \
+                    mock.patch.object(bootstrap.sys, "platform", "darwin"), contextlib.suppress(bootstrap.SetupFailed):
+                self.setup_with(launcher, {stub}, developer_tools=tools)
+            self.assertEqual(self.installs, expected)
+
+    def test_relative_path_entries_are_never_searched(self) -> None:
+        launcher = self.python("python3.15", 15)
+        planted = self.python("python3.14", 14, folder="project")
+        supported = self.python("python3.12", 12)
+        with mock.patch.object(os, "get_exec_path", return_value=["", ".", "project", str(self.bin)]):
+            cwd = os.getcwd()
+            os.chdir(self._home)
+            self.addCleanup(os.chdir, cwd)
+            from mitl import bootstrap
+
+            self.assertNotIn(os.path.realpath(planted), [os.path.realpath(p) for p in bootstrap.pythons()])
+        self.setup_with(launcher, {supported})
+        self.assertEqual(self.installs, [(supported, "wheel")])
+
+    def test_venv_and_pip_errors_reach_the_runtime_log(self) -> None:
+        from mitl import bootstrap
+
+        python = self.bin / "python3.12"
+        self.bin.mkdir()
+        python.write_text("#!/bin/sh\n"
+                          'case "$1 $2" in\n'
+                          '  "-I -c") echo "3 12" ;;\n'
+                          '  "-m venv") echo "venv: no ensurepip, falling back" >&2; /bin/mkdir -p "$4/bin" && /bin/cp "$0" "$4/bin/python" ;;\n'
+                          '  "-m pip") echo "pip: no route to PyPI" >&2; exit 1 ;;\n'
+                          '  *) exit 1 ;;\n'
+                          "esac\n")
+        python.chmod(0o755)
+        log = Path(self._home) / "runtime.log"
+        saved = os.dup(2)
+        try:
+            with open(log, "wb") as sink:
+                os.dup2(sink.fileno(), 2)
+            with mock.patch.object(bootstrap.sys, "executable", str(python)), \
+                    mock.patch.dict(os.environ, {"PATH": str(self.bin)}), self.assertRaises(bootstrap.SetupFailed):
+                bootstrap.install()
+        finally:
+            os.dup2(saved, 2)
+            os.close(saved)
+        self.assertIn("venv: no ensurepip, falling back", log.read_text())
+        self.assertIn("pip: no route to PyPI", log.read_text())
+
+    def test_setup_and_serve_report_a_failed_setup_instead_of_crashing(self) -> None:
+        from mitl import bootstrap, cli
+
+        failure = bootstrap.SetupFailed("no Python can install DuckDB")
+        for command in ("setup", "serve"):
+            with self.subTest(command=command), \
+                    mock.patch.object(bootstrap, "has_duckdb", return_value=False), \
+                    mock.patch.object(bootstrap, "install", side_effect=failure), \
+                    mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                self.assertEqual(cli.main([command]), 1)
+            self.assertIn("no Python can install DuckDB", err.getvalue())
 
 
 if __name__ == "__main__":
