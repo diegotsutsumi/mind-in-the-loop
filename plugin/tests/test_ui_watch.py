@@ -4,8 +4,12 @@ import contextlib
 import http.client
 import io
 import json
+import os
 import pathlib
+import select
 import shutil
+import subprocess
+import sys
 import threading
 from http.server import HTTPServer
 from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple
@@ -182,6 +186,19 @@ class UiStartTest(IsolatedHome):
         self.assertEqual(bound, [("127.0.0.1", 8766)])
         self.assertIn("http://127.0.0.1:8766/", out.getvalue())
         opened.assert_called_once_with("http://127.0.0.1:8766/")
+
+    def test_prints_its_address_at_once_when_the_output_is_piped(self):
+        launcher = pathlib.Path(__file__).resolve().parents[1] / "bin" / "mitl"
+        env = {**os.environ, "BROWSER": "true"}
+        with subprocess.Popen([sys.executable, "-I", str(launcher), "ui"], stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, env=env, text=True) as proc:
+            try:
+                ready, _, _ = select.select([proc.stdout], [], [], 10)
+                first = proc.stdout.readline() if ready else ""
+            finally:
+                proc.terminate()
+                proc.wait(10)
+        self.assertRegex(first, r"running at http://127\.0\.0\.1:\d+/")
 
     def test_fails_with_advice_when_no_port_is_free(self):
         with mock.patch.object(ui, "ThreadingHTTPServer", side_effect=OSError("in use")), \

@@ -133,7 +133,7 @@ def start(open_browser: bool = True) -> int:
         print(f"No free port between {PORTS.start} and {PORTS.stop - 1}; stop another `mitl ui` and retry.")
         return 1
     url = f"http://127.0.0.1:{server.server_port}/"
-    print(f"MITL UI running at {url} (Ctrl-C to stop)")
+    print(f"MITL UI running at {url} (Ctrl-C to stop)", flush=True)
     if open_browser:
         threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
     with contextlib.suppress(KeyboardInterrupt):
