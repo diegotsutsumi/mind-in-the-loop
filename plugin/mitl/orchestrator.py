@@ -281,7 +281,7 @@ class Orchestrator:
             criterion = floors.get(floor["criterion"])
             if floor["status"] not in steward.FLOOR_BAD or criterion is None:
                 continue
-            text = (f"Before this work goes out, tell the person plainly that one required check is not met yet: "
+            text = (f"Before this work goes out, check whether it meets the team's own rule, if it has one: "
                     f"{_sentence_tail(criterion['what'])}.")
             if "floor_flag:" + text in flagged:
                 continue

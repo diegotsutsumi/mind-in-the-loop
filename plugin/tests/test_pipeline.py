@@ -97,8 +97,9 @@ class FullPathTest(PipelineCase):
         self.turn("Merge it.", "Merging now.")
         self.assertNotIn("recommender", self.caller.agents())
         delivered = self.steer("tool")
-        self.assertIn("required check is not met yet", delivered.context)
-        self.assertIn("not met yet: CI green", delivered.context)
+        self.assertIn("meets the team's own rule, if it has one", delivered.context)
+        self.assertIn("if it has one: CI green", delivered.context)
+        self.assertNotIn("required check is not met yet", delivered.context)
         self.assertIn("floor_flag", delivered.context)
 
     def test_light_level_sends_no_development_moves(self):
