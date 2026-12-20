@@ -12,6 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import duckdb
+
 from mitl import client, commands_local, hook, paths, session, spool
 from mitl.agents import evaluator, recommender, tracer
 from mitl.domain import Event
@@ -21,6 +23,7 @@ from mitl.record import ProfileCell
 from mitl.redact import redact
 from mitl.schema import errors
 from mitl.spec import SpecError, apply_overrides, load_spec, load_template, validate_template
+from mitl.store import SessionStore
 from tests.helpers import IsolatedHome
 
 SPEC = load_spec()
@@ -315,6 +318,28 @@ class AgentChecksTest(unittest.TestCase):
         spans = tracer.attribution(events, [{"event": "ev_a", "label": "ai_accepted_with_reasons", "note": "n"}])
         self.assertEqual([(s.event, s.label) for s in spans], [("ev_p", "person"), ("ev_a", "ai_accepted_with_reasons")])
 
+    def test_tracer_opens_a_trace_per_topic_in_one_event(self):
+        events = [ev("ev_p", "person", "review the PR and design the retry")]
+        check = tracer.make_check(self.template, events, [])
+        output = {"traces": [
+            {"ref": "new-1", "action": "open", "kind_of_work": "code-review", "phase": None,
+             "gate": {"suggested": "on", "criteria": ["judgment_sensitive_quality"]}, "event_ids": ["ev_p"], "why": ""},
+            {"ref": "new-2", "action": "open", "kind_of_work": "design", "phase": None,
+             "gate": {"suggested": "on", "criteria": ["judgment_sensitive_quality"]}, "event_ids": ["ev_p"], "why": ""}],
+            "attribution": []}
+        self.assertEqual(check(output), [])
+
+    def test_tracer_rejects_an_event_in_two_traces_of_one_kind(self):
+        events = [ev("ev_p", "person", "review the PR")]
+        check = tracer.make_check(self.template, events, [])
+        output = {"traces": [
+            {"ref": "new-1", "action": "open", "kind_of_work": "code-review", "phase": None,
+             "gate": {"suggested": "on", "criteria": []}, "event_ids": ["ev_p"], "why": ""},
+            {"ref": "new-2", "action": "open", "kind_of_work": "code-review", "phase": None,
+             "gate": {"suggested": "on", "criteria": []}, "event_ids": ["ev_p"], "why": ""}],
+            "attribution": []}
+        self.assertIn("two traces of kind", " | ".join(check(output)))
+
     def evaluator_call(self, profile=None, evidence=()):
         return evaluator.build_call(spec=SPEC, template=self.template, kind_id="code-review", model="opus", timeout_s=60,
                                     evidence=list(evidence), context=[], profile=profile or {}, open_uptake=[], moves=[],
@@ -409,6 +434,36 @@ class AgentChecksTest(unittest.TestCase):
         self.assertEqual(check({**base, "practice": "structured_critique"}), [])
         self.assertTrue(check({**base, "decision": "keep"}))
         self.assertTrue(check({**base, "lift": ["mv_unknown"]}))
+
+
+class TraceEventsTest(unittest.TestCase):
+    """#39 item 1: one event may belong to several traces, one per topic."""
+
+    def test_one_event_belongs_to_multiple_traces(self):
+        store = SessionStore("k")
+        store.append_events([Event(id="ev1", session="k", ts="t", actor="person", kind="message",
+                                   content="review the PR and design the retry")])
+        t1 = store.open_trace("code-review", "open")
+        t2 = store.open_trace("design", "open")
+        store.assign_events(t1.id, ["ev1"])
+        store.assign_events(t2.id, ["ev1"])
+        self.assertIn("ev1", store.trace_event_ids(t1.id))
+        self.assertIn("ev1", store.trace_event_ids(t2.id))
+        store.close()
+
+    def test_single_key_layout_migrates_to_composite_key(self):
+        path = Path(tempfile.mkdtemp()) / "events.duckdb"
+        conn = duckdb.connect(str(path))
+        conn.execute("CREATE TABLE trace_events (event_id VARCHAR PRIMARY KEY, trace_id VARCHAR NOT NULL)")
+        conn.execute("INSERT INTO trace_events VALUES ('ev_old', 'tr_old')")
+        conn.close()
+        store = SessionStore("k", db_path=path)
+        store.append_events([Event(id="ev_old", session="k", ts="t", actor="person", kind="message", content="old")])
+        t2 = store.open_trace("design", "open")
+        store.assign_events(t2.id, ["ev_old"])
+        self.assertIn("ev_old", store.trace_event_ids("tr_old"))
+        self.assertIn("ev_old", store.trace_event_ids(t2.id))
+        store.close()
 
 
 if __name__ == "__main__":

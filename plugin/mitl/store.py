@@ -59,8 +59,9 @@ CREATE TABLE IF NOT EXISTS traces (
   evaluated_seq BIGINT NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS trace_events (
-  event_id VARCHAR PRIMARY KEY,
-  trace_id VARCHAR NOT NULL
+  event_id VARCHAR,
+  trace_id VARCHAR NOT NULL,
+  PRIMARY KEY (event_id, trace_id)
 );
 CREATE TABLE IF NOT EXISTS annotations (
   n BIGINT NOT NULL DEFAULT nextval('annotation_seq'),
@@ -137,6 +138,23 @@ class SessionStore:
     def __init__(self, key: str, db_path: Optional[Path] = None):
         self.key = key
         self._db = Database(db_path or paths.session_dir(key) / "events.duckdb", _SCHEMA)
+        self._migrate_trace_events()
+
+    def _migrate_trace_events(self) -> None:
+        """One event may belong to several traces, one per topic (#39 item 1). Migrate the single-key layout, copying its rows."""
+        rows = self._db.rows("DESCRIBE trace_events")
+        if not rows:
+            return
+        pk = [row["column_name"] for row in rows if row.get("key") == "PRI"]
+        if pk == ["event_id"]:
+            with self._db.transaction():
+                self._db.execute(
+                    "CREATE TABLE trace_events_multi (event_id VARCHAR, trace_id VARCHAR NOT NULL, "
+                    "PRIMARY KEY (event_id, trace_id))"
+                )
+                self._db.execute("INSERT INTO trace_events_multi SELECT event_id, trace_id FROM trace_events")
+                self._db.execute("DROP TABLE trace_events")
+                self._db.execute("ALTER TABLE trace_events_multi RENAME TO trace_events")
 
     def close(self) -> None:
         self._db.close()
