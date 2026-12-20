@@ -259,6 +259,57 @@ class PacingTest(PipelineCase):
         self.assertEqual(len(steering.take(store, "prompt", shadow=False, paused=False, floors_only=False).moves), 1)
 
 
+class RecencyOverrideTest(PipelineCase):
+    """#39: a very strong move overrides recency, and recency breaks ties."""
+
+    def _dev(self, move_id: str, practice: str, trace_id: str, status: str) -> Move:
+        return Move(id=move_id, session=self.key, trace_id=trace_id, kind="development",
+                    practice=practice, text=move_id, deliver_at="next_prompt",
+                    expires="trace_close", status=status)
+
+    def _gated(self, trace_id: str, suggested: str, criteria: list[str]) -> None:
+        self.orch.store(self.key).annotate(trace_id, "trace.gate", "tracer",
+                                           {"suggested": suggested, "criteria": criteria})
+
+    def test_a_stronger_move_overrides_recency(self):
+        store = self.orch.store(self.key)
+        weak = store.open_trace("code-review", "open")
+        self._gated(weak.id, "on", [])
+        strong = store.open_trace("design", "open")
+        self._gated(strong.id, "on", ["judgment_sensitive_quality"])
+        # the weak move is older, the strong move newer: recency alone would pick the weak one
+        store.enqueue(self._dev("weak", "decide_first", weak.id, "kept"))
+        store.enqueue(self._dev("strong", "generate_first", strong.id, "kept"))
+        delivery = steering.take(store, "prompt", shadow=False, paused=False, floors_only=False)
+        self.assertEqual([m.id for m in delivery.moves], ["strong"])
+        [superseded] = [m for m in store.moves() if m.id == "weak"]
+        self.assertEqual(superseded.status, "superseded")
+
+    def test_recency_breaks_ties(self):
+        store = self.orch.store(self.key)
+        older = store.open_trace("code-review", "open")
+        self._gated(older.id, "on", [])
+        newer = store.open_trace("code-review", "open")
+        self._gated(newer.id, "on", [])
+        store.enqueue(self._dev("old", "decide_first", older.id, "kept"))
+        store.enqueue(self._dev("new", "generate_first", newer.id, "kept"))
+        delivery = steering.take(store, "prompt", shadow=False, paused=False, floors_only=False)
+        self.assertEqual([m.id for m in delivery.moves], ["new"])
+        [superseded] = [m for m in store.moves() if m.id == "old"]
+        self.assertEqual(superseded.status, "superseded")
+
+    def test_an_off_gate_move_is_weaker_than_an_on_gate_move(self):
+        store = self.orch.store(self.key)
+        off = store.open_trace("code-review", "open")
+        self._gated(off.id, "off", [])
+        on = store.open_trace("design", "open")
+        self._gated(on.id, "on", [])
+        store.enqueue(self._dev("offmove", "decide_first", off.id, "kept"))
+        store.enqueue(self._dev("onmove", "generate_first", on.id, "kept"))
+        delivery = steering.take(store, "prompt", shadow=False, paused=False, floors_only=False)
+        self.assertEqual([m.id for m in delivery.moves], ["onmove"])
+
+
 class EngagementAsAutomationGrowsTest(PipelineCase):
     def zombie_reviews(self, count: int) -> None:
         for _ in range(count):
