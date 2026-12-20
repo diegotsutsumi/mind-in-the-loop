@@ -14,6 +14,10 @@ This document holds only context the code cannot carry. It is not code-level doc
 
 The runtime is one asyncio process: each session has a lock that serialises its stages, sessions run in parallel, and a semaphore caps concurrent model calls. The runtime spends most of its time waiting on model calls and the socket, which one asyncio thread handles; one process per session was rejected because only one process may open a store.
 
+### One event may open several traces
+
+A single message can bear on more than one cognitively demanding piece of work — one prompt that asks for a review, a design and a postmortem. The tracer opens a trace for each and assigns the message's event to each, so the `trace_events` mapping is a composite `(event_id, trace_id)` key, not one trace per event. The tracer's check rejects one event in two traces of the same kind of work, so a split is on distinct pieces of work, not duplication. Sessions on the older single-key layout are migrated on open, copying their rows.
+
 ### Two paths through the same agents
 
 A full path runs between turns and nobody waits for it; a fast path runs at each prompt within the budget and reuses the full path's latest readings, so only the new message needs reading. One path was rejected: running every stage at each prompt cannot fit a 5 s budget.

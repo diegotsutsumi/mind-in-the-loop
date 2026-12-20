@@ -119,7 +119,8 @@ def make_check(template: Template, new_events: Sequence[Event], open_traces: Seq
 
     def check(output: Mapping[str, Any]) -> List[str]:
         problems: List[str] = []
-        claimed: Dict[str, str] = {}
+        # One event may open more than one trace, but not two of the same kind of work.
+        kinds_by_event: Dict[str, Dict[str, str]] = {}
         for item in output["traces"]:
             ref = item["ref"]
             if ref.startswith("new"):
@@ -127,14 +128,17 @@ def make_check(template: Template, new_events: Sequence[Event], open_traces: Seq
                     problems.append(f"{ref}: a new trace can only be opened or dropped")
             elif ref not in trace_ids:
                 problems.append(f"{ref}: not an open trace id")
-            if item["kind_of_work"] is not None and item["kind_of_work"] not in kind_ids:
-                problems.append(f"{ref}: unknown kind_of_work '{item['kind_of_work']}'")
+            kind = item["kind_of_work"]
+            if kind is not None and kind not in kind_ids:
+                problems.append(f"{ref}: unknown kind_of_work '{kind}'")
             for event_id in item["event_ids"]:
                 if event_id not in event_ids:
                     problems.append(f"{ref}: event '{event_id}' is not a new event")
-                elif event_id in claimed and claimed[event_id] != ref:
-                    problems.append(f"event '{event_id}' assigned to two traces")
-                claimed[event_id] = ref
+                elif kind is not None:
+                    claimed = kinds_by_event.setdefault(event_id, {})
+                    if claimed.get(kind) not in (None, ref):
+                        problems.append(f"event '{event_id}' is in two traces of kind '{kind}'")
+                    claimed[kind] = ref
         for span in output["attribution"]:
             event = by_id.get(span["event"])
             if event is None:

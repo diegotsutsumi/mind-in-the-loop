@@ -25,6 +25,7 @@ class Script:
         self.outcome = "yes"
         self.situation = "ai_doing_everything"
         self.move = MOVE
+        self.split = None
         self.evaluator_fails = False
         self.fast_decision = "keep"
         self.no_work = False
@@ -33,6 +34,12 @@ class Script:
         ids = event_ids(call.prompt)
         if self.no_work:
             return {"traces": [], "attribution": []}
+        if self.split:
+            traces = [{"ref": f"new-{i}", "action": "open", "kind_of_work": kind, "phase": None,
+                       "gate": {"suggested": "on", "criteria": ["judgment_sensitive_quality"]},
+                       "event_ids": ids, "why": "a single message bears on more than one kind of work"}
+                      for i, kind in enumerate(self.split, 1)]
+            return {"traces": traces, "attribution": []}
         open_traces = _block(call.prompt, "OPEN_TRACES")
         if open_traces and self.tracer_action != "open":
             ref, action = open_traces[-1]["id"], self.tracer_action

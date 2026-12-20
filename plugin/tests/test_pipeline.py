@@ -131,6 +131,17 @@ class FullPathTest(PipelineCase):
         self.assertEqual(self.caller.agents(), ["tracer"])
         self.assertEqual([t.state for t in self.store.traces()], ["dropped"])
 
+    def test_a_single_multi_topic_message_opens_a_trace_per_topic(self):
+        # #39 item 1: one event that bears on more than one kind of work opens a trace for each.
+        self.script.split = ["code-review", "design"]
+        self.turn("Review this PR and design the retry and the postmortem.", "Done.")
+        opened = [t for t in self.store.traces() if t.state == "open"]
+        self.assertEqual({t.kind_of_work for t in opened}, {"code-review", "design"})
+        # every event of the message is assigned to every trace (one event, many traces).
+        events = self.store.events()
+        for trace in opened:
+            self.assertEqual(set(self.store.trace_event_ids(trace.id)), {e.id for e in events})
+
     def test_switching_off_drops_open_traces_and_stops_all_work(self):
         self.turn("Summarise this PR.", "Summary.")
         self.orch.drop_open(self.key)
