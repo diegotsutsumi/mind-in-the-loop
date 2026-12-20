@@ -114,7 +114,7 @@ External systems: the **Host**, the agentic tool whose hooks the Adapter is wire
 
 - **Structure:** HTTP on `127.0.0.1`, first free port from 8765; the page and a JSON API under `/api/sessions`; specification owned by `plugin/mitl/ui.py`.
 - **Behaviour:** the server MUST refuse a request whose `Host` is not the loopback address or `localhost` on its port, MUST answer unknown sessions and invalid keys with 404, and MUST say on the page what failed and how to fix it.
-- **Non-functional:** every response is uncached and carries a Content-Security-Policy that allows only inline page code and same-origin fetches.
+- **Non-functional:** every response is uncached and carries a Content-Security-Policy that allows only the page's own script and style files and same-origin fetches, never inline code.
 - **Implicit:** content written by models is rendered as text, never as markup.
 
 ### Runtime relies on Agents

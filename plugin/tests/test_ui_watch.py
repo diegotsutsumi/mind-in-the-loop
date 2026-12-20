@@ -4,6 +4,8 @@ import contextlib
 import http.client
 import io
 import json
+import pathlib
+import shutil
 import threading
 from http.server import HTTPServer
 from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple
@@ -57,19 +59,33 @@ SESSIONS = {"data": [{"key": "claude-code-a b", "on": True, "updated": 1.0, "tra
 
 
 class UiHandlerTest(IsolatedHome):
-    def test_serves_the_page_with_headers_that_block_injected_content(self):
-        with _serving(FakeRuntime({})) as address:
-            status, headers, body = _get(address, "/")
+    def test_serves_the_page_files_with_headers_that_block_injected_content(self):
+        files = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
 
-        self.assertEqual((status, headers["content-type"]), (200, "text/html; charset=utf-8"))
-        self.assertEqual(body.decode(), ui.HTML_PAGE)
-        self.assertIn("connect-src 'self'", headers["content-security-policy"])
-        self.assertIn("default-src 'none'", headers["content-security-policy"])
-        self.assertEqual(headers["x-content-type-options"], "nosniff")
+        with _serving(FakeRuntime({})) as address:
+            for path, (name, content_type) in files.items():
+                with self.subTest(path=path):
+                    status, headers, body = _get(address, path)
+                    self.assertEqual((status, headers["content-type"]), (200, f"{content_type}; charset=utf-8"))
+                    self.assertEqual(body, (ui.STATIC / name).read_bytes())
+                    policy = headers["content-security-policy"]
+                    for directive in ("default-src 'none'", "script-src 'self'", "style-src 'self'", "connect-src 'self'"):
+                        self.assertIn(directive, policy)
+                    self.assertNotIn("unsafe-inline", policy)
+                    self.assertEqual(headers["x-content-type-options"], "nosniff")
+
+    def test_the_page_loads_its_script_and_styles_from_its_own_files(self):
+        page = (ui.STATIC / "index.html").read_text()
+
+        self.assertIn('<script src="/app.js"></script>', page)
+        self.assertIn('<link rel="stylesheet" href="/style.css">', page)
+        self.assertNotIn("<style", page)
+        self.assertNotIn("<script>", page)
 
     def test_the_page_never_parses_data_as_html(self):
+        script = (ui.STATIC / "app.js").read_text()
         for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
-            self.assertNotIn(sink, ui.HTML_PAGE)
+            self.assertNotIn(sink, script)
 
     def test_serves_views_from_the_runtime(self):
         runtime = FakeRuntime({"sessions": SESSIONS, "traces": {"data": [{"id": "tr_1"}]}, "record": {"data": {"template": "t"}}})
@@ -125,7 +141,8 @@ class UiHandlerTest(IsolatedHome):
 
     def test_answers_not_found_for_other_paths(self):
         with _serving(FakeRuntime({})) as address:
-            for path in ("/nope", "/api/sessions/k", "/api/sessions/k/moves", "/api/sessions/k/traces/x", "/api/session/k/traces"):
+            for path in ("/nope", "/index.html", "/static/app.js", "/../ui.py", "/%2E%2E/ui.py",
+                         "/api/sessions/k", "/api/sessions/k/moves", "/api/sessions/k/traces/x", "/api/session/k/traces"):
                 with self.subTest(path=path):
                     self.assertEqual(_get(address, path)[0], 404)
 
@@ -173,6 +190,31 @@ class UiStartTest(IsolatedHome):
 
         self.assertEqual(code, 1)
         self.assertIn("No free port between 8765 and 8799", out.getvalue())
+
+    def test_fails_with_advice_when_the_page_files_are_missing(self):
+        ui.page.cache_clear()
+        self.addCleanup(ui.page.cache_clear)
+        with mock.patch.object(ui, "STATIC", pathlib.Path(self._home) / "gone"), \
+                mock.patch.object(ui, "ThreadingHTTPServer", side_effect=AssertionError("bound a port")), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            code = ui.start()
+
+        self.assertEqual(code, 1)
+        self.assertIn("Reinstall the plugin", out.getvalue())
+
+    def test_keeps_serving_the_page_it_started_with_when_the_files_change_on_disk(self):
+        static = pathlib.Path(self._home) / "static"
+        shutil.copytree(ui.STATIC, static)
+        ui.page.cache_clear()
+        self.addCleanup(ui.page.cache_clear)
+        with mock.patch.object(ui, "STATIC", static):
+            ui.page()
+            shutil.rmtree(static)
+            with _serving(FakeRuntime({})) as address:
+                status, _, body = _get(address, "/app.js")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(body, (ui.STATIC / "app.js").read_bytes())
 
 
 def _item(flow: str, label: str, detail: str) -> Dict[str, str]:
