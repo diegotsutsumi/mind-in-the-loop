@@ -259,6 +259,10 @@ class SessionStore:
         )
         return [self._event(row) for row in reversed(rows)]
 
+    def recent_person(self, limit: int) -> List[Event]:
+        rows = self._db.rows("SELECT * FROM events WHERE actor = 'person' ORDER BY seq DESC LIMIT ?", (limit,))
+        return [self._event(row) for row in reversed(rows)]
+
     # annotations
     def annotate(
         self,
