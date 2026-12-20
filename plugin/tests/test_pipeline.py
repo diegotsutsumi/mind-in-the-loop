@@ -58,6 +58,7 @@ class PipelineCase(IsolatedHome):
 
 class FullPathTest(PipelineCase):
     def test_rubber_stamp_review_gets_a_move_at_the_next_prompt(self):
+        config.update_user(lambda c: {**c, "fast_path": True})
         self.turn("Summarise this PR for me.", "It adds retry with exponential backoff to the payment client.")
         self.assertEqual(self.caller.agents(), ["tracer", "evaluator", "recommender"])
         [trace] = self.store.traces(["open"])
@@ -68,7 +69,7 @@ class FullPathTest(PipelineCase):
         self.assertEqual(decision.provenance["instruction"], f"recommender@{SPEC.version}")
         self.assertTrue(decision.provenance["uses"])
 
-        first = self.steer()
+        first = self.steer(prompt="ok")
         self.assertIn("Mind in the Loop is on", first.context)
         self.assertIn(MOVE, first.context)
         self.assertIn('practice="', first.context)
@@ -175,9 +176,10 @@ class FullPathTest(PipelineCase):
         self.assertLessEqual(self.store.development_moves_count(self.store.traces(["open"])[0].id), 2)
 
     def test_shadow_mode_computes_but_never_delivers(self):
+        config.update_user(lambda c: {**c, "fast_path": True})
         session.save(session.SessionState(key=self.key, on=True, shadow=True))
         self.turn("Summarise this PR.", "Summary.")
-        self.assertNotIn(MOVE, self.steer().context)
+        self.assertNotIn(MOVE, self.steer(prompt="ok").context)
         self.assertEqual([m.status for m in self.store.moves()], ["shadow"])
 
     def test_fast_path_keeps_or_replaces_the_pending_move(self):
@@ -190,6 +192,26 @@ class FullPathTest(PipelineCase):
         self.script.fast_decision = "move"
         self.script.move = "Ask the engineer which test would fail if the retry double-charged."
         self.assertIn("which test would fail", self.steer(prompt="and post it").context)
+
+    def test_fast_path_none_supersedes_the_pending_move(self):
+        config.update_user(lambda c: {**c, "fast_path": True})
+        self.turn("Summarise this PR.", "Summary.")
+        self.script.fast_decision = "none"
+        result = self.steer(prompt="the exception is fine, it was a one-off")
+        self.assertNotIn(MOVE, result.context)
+        [move] = [m for m in self.store.moves() if m.kind == "development"]
+        self.assertEqual(move.status, "superseded")
+        [note] = [a for a in self.store.annotations(types=["delivery"]) if a.body.get("status") == "superseded"]
+        self.assertIn("fast path", note.body["detail"])
+
+    def test_pending_move_is_held_when_the_fast_path_is_off(self):
+        self.turn("Summarise this PR.", "Summary.")
+        result = self.steer(prompt="ok draft an approval")
+        self.assertNotIn(MOVE, result.context)
+        [move] = [m for m in self.store.moves() if m.kind == "development"]
+        self.assertEqual(move.status, "held")
+        [note] = [a for a in self.store.annotations(types=["delivery"]) if a.body.get("status") == "held"]
+        self.assertIn("fast path", note.body["detail"])
 
     def test_each_agent_runs_at_its_configured_effort(self):
         config.update_user(lambda c: {**c, "fast_path": True, "effort": {"evaluator": "low", "recommender_fast": "medium"}})
@@ -284,6 +306,7 @@ class EngagementAsAutomationGrowsTest(PipelineCase):
 
 class RuntimeTest(PipelineCase):
     def test_spool_ingest_steer_and_commands(self):
+        config.update_user(lambda c: {**c, "fast_path": True})
         runtime = Runtime(self.orch, idle_exit_s=600)
         spool.append(self.key, [
             {"id": "ev_s1", "ts": "t", "actor": "person", "kind": "message", "content": "Summarise this PR.", "meta": {}},
@@ -293,7 +316,7 @@ class RuntimeTest(PipelineCase):
         async def flow() -> List[Dict[str, Any]]:
             replies = [await runtime.handle({"op": "ingest", "session": self.key, "trigger": "stop"})]
             await asyncio.gather(*runtime.tasks)
-            replies.append(await runtime.handle({"op": "steer", "session": self.key, "point": "prompt", "budget_ms": 500}))
+            replies.append(await runtime.handle({"op": "steer", "session": self.key, "point": "prompt", "prompt": "ok", "budget_ms": 500}))
             replies.append(await runtime.handle({"op": "command", "session": self.key, "argv": ["status"]}))
             replies.append(await runtime.handle({"op": "command", "session": self.key, "argv": ["why"]}))
             replies.append(await runtime.handle({"op": "command", "session": self.key, "argv": ["record"]}))

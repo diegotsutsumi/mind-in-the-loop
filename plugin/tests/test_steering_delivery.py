@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 import unittest
-from mitl import session, steering
+
+from mitl import steering
 from mitl.domain import Move
 from mitl.store import SessionStore
 from tests.helpers import IsolatedHome
+
 
 class SteeringDeliveryTest(IsolatedHome):
     def test_move_is_delivered_and_rendered_in_context(self):
         key = "k"
         store = SessionStore(key)
+        # A development move is delivered at a prompt only once the fast path has kept it.
         move = Move(
             id="mv_1",
             session=key,
@@ -19,11 +22,10 @@ class SteeringDeliveryTest(IsolatedHome):
             text="Ask the person for the risk assessment before listing risks.",
             deliver_at="next_prompt",
             expires="next_delivery",
-            status="pending",
+            status="kept",
         )
         store.enqueue(move)
 
-        # Simulate a delivery point where the move is due
         delivery = steering.take(store, "prompt", shadow=False, paused=False, floors_only=False)
 
         self.assertEqual(len(delivery.moves), 1)
@@ -47,7 +49,7 @@ class SteeringDeliveryTest(IsolatedHome):
             text="Probe for missing context.",
             deliver_at="next_prompt",
             expires="next_delivery",
-            status="pending",
+            status="kept",
         )
         store.enqueue(move)
 
@@ -61,6 +63,30 @@ class SteeringDeliveryTest(IsolatedHome):
         # The move status is still marked as shadow, not delivered
         stored = next(m for m in store.moves(["shadow"]) if m.id == "mv_2")
         self.assertEqual(stored.status, "shadow")
+
+    def test_pending_development_move_is_held_at_a_prompt(self):
+        key = "k4"
+        store = SessionStore(key)
+        store.enqueue(Move(
+            id="mv_d", session=key, trace_id="tr_4", kind="development", practice="generate_first",
+            text="Ask for the risk assessment.", deliver_at="next_prompt", expires="next_delivery", status="pending",
+        ))
+        delivery = steering.take(store, "prompt", shadow=False, paused=False, floors_only=False)
+        self.assertEqual(delivery.moves, [])
+        [held] = store.moves(["held"])
+        self.assertEqual(held.id, "mv_d")
+        [note] = [a for a in store.annotations(held.trace_id, ["delivery"]) if a.body["status"] == "held"]
+        self.assertIn("fast path", note.body["detail"])
+
+    def test_floor_is_delivered_without_being_kept(self):
+        key = "k5"
+        store = SessionStore(key)
+        store.enqueue(Move(
+            id="mv_f", session=key, trace_id="tr_5", kind="floor", practice="floor_flag",
+            text="Tell the person CI is not green.", deliver_at="next_prompt", expires="trace_close", status="pending",
+        ))
+        delivery = steering.take(store, "prompt", shadow=False, paused=False, floors_only=False)
+        self.assertEqual([m.id for m in delivery.moves], ["mv_f"])
 
     def test_floors_only_filters_non_floor_moves(self):
         key = "k3"
