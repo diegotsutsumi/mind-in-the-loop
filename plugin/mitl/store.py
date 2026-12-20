@@ -201,6 +201,11 @@ class SessionStore:
             (stage, seq),
         )
 
+    def next_prompt_point(self) -> int:
+        """Return the index of the prompt delivery point just entered, advancing the session counter."""
+        self.set_checkpoint("prompt_point", self.checkpoint("prompt_point") + 1)
+        return self.checkpoint("prompt_point")
+
     # traces
     def open_trace(self, kind_of_work: Optional[str], state: str, phase: Optional[str] = None) -> Trace:
         trace_id = new_id("tr")

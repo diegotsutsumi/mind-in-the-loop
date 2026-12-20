@@ -7,7 +7,7 @@ import unittest
 from typing import Any, Dict, List, Optional
 
 from mitl import commands_runtime, config, session, spool, steering
-from mitl.domain import Event
+from mitl.domain import Event, Move
 from mitl.orchestrator import Orchestrator
 from mitl.record import Record
 from mitl.server import Runtime
@@ -191,6 +191,7 @@ class FullPathTest(PipelineCase):
         self.assertTrue(fast.body["fast_path"])
         self.script.fast_decision = "move"
         self.script.move = "Ask the engineer which test would fail if the retry double-charged."
+        self.script.practice_override = "press_for_clarification"
         self.assertIn("which test would fail", self.steer(prompt="and post it").context)
 
     def test_fast_path_none_supersedes_the_pending_move(self):
@@ -228,6 +229,34 @@ class FullPathTest(PipelineCase):
         self.assertIn("Recorded dispute", text)
         self.assertNotIn("reason.argument", self.orch._disputed_cells(self.store, trace.id, "other"))
         self.assertEqual(self.orch._disputed_cells(self.store, trace.id, reading.id), ["reason.argument"])
+
+
+class PacingTest(PipelineCase):
+    """AC3: a standing move is re-sent at most once every standing_resend_every prompts.
+    AC4: the same practice is not delivered on two consecutive prompts."""
+
+    def _move(self, move_id: str, kind: str, practice: str, status: str) -> Move:
+        return Move(id=move_id, session=self.key, trace_id="t1", kind=kind, practice=practice,
+                    text=f"{move_id} move", deliver_at="next_prompt", expires="trace_close", status=status)
+
+    def test_same_practice_is_held_on_the_next_prompt(self):
+        store = self.orch.store(self.key)
+        store.enqueue(self._move("dev1", "development", "decide_first", "kept"))
+        self.assertEqual(len(steering.take(store, "prompt", shadow=False, paused=False, floors_only=False).moves), 1)
+        store.enqueue(self._move("dev2", "development", "decide_first", "kept"))
+        self.assertEqual(len(steering.take(store, "prompt", shadow=False, paused=False, floors_only=False).moves), 0)
+        [note] = [a for a in store.annotations(types=["delivery"]) if a.body.get("status") == "held" and a.body.get("move") == "dev2"]
+        self.assertIn("practice", note.body["detail"])
+        store.enqueue(self._move("dev3", "development", "generate_first", "kept"))
+        self.assertEqual(len(steering.take(store, "prompt", shadow=False, paused=False, floors_only=False).moves), 1)
+
+    def test_standing_move_is_paced_to_every_three_prompts(self):
+        store = self.orch.store(self.key)
+        store.enqueue(self._move("stand1", "standing", "decide_first", "pending"))
+        self.assertEqual(len(steering.take(store, "prompt", shadow=False, paused=False, floors_only=False).moves), 1)
+        self.assertEqual(len(steering.take(store, "prompt", shadow=False, paused=False, floors_only=False).moves), 0)
+        self.assertEqual(len(steering.take(store, "prompt", shadow=False, paused=False, floors_only=False).moves), 0)
+        self.assertEqual(len(steering.take(store, "prompt", shadow=False, paused=False, floors_only=False).moves), 1)
 
 
 class EngagementAsAutomationGrowsTest(PipelineCase):

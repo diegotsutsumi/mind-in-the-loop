@@ -25,6 +25,7 @@ class Script:
         self.outcome = "yes"
         self.situation = "ai_doing_everything"
         self.move = MOVE
+        self.practice_override = None
         self.evaluator_fails = False
         self.fast_decision = "keep"
         self.no_work = False
@@ -80,6 +81,7 @@ class Script:
         target = candidates[0]
         fast = "<NEW_PROMPT>" in call.prompt
         decision = self.fast_decision if fast else "move"
-        return {"decision": decision, "target_cell": target["cell"], "practice": target["practices"][0], "standing": False,
+        practice = self.practice_override or target["practices"][0]
+        return {"decision": decision, "target_cell": target["cell"], "practice": practice, "standing": False,
                 "rejected": [{"practice": "incident_based_probing", "why": "no surprise moment"}], "move": self.move,
                 "deliver_at": "next_prompt", "expires": "trace_close", "lift": [], "why": "highest-stakes point"}
