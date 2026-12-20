@@ -59,8 +59,8 @@ Compared on: reviewing a session while it runs; a forged page on another site re
 
 Filled in on the proposal PR's last revision, after the design review and before it merges.
 
-Design review: <link to the notes or recording, and the date>
+Design review: owner review of [#34](https://github.com/diegotsutsumi/mind-in-the-loop/pull/34), 2026-12-20
 
 | Approver | Role | Decision |
 | --- | --- | --- |
-| <handle> | <senior engineer, or customer: the category or team it affects> | <approved, or approved with the changes made in this revision> |
+| diegotsutsumi | Owner; customer: Person | Approved, with the change made in this revision: the page is served as separate HTML, script and style files, and the Content-Security-Policy refuses inline code |
