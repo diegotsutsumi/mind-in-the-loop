@@ -10,7 +10,7 @@ import os
 import time
 from typing import Any, Dict, Mapping, Optional, Set
 
-from . import commands_runtime, config, paths, session, spool, views
+from . import client, commands_runtime, config, paths, session, spool, views
 from .agents.runner import ClaudeCliCaller, ModelCaller
 from .domain import Event
 from .orchestrator import Orchestrator
@@ -101,6 +101,9 @@ class Runtime:
     async def serve_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
             line = await reader.readline()
+            if not line:
+                writer.close()
+                return
             response = await self.handle(json.loads(line.decode()))
         except Exception as exc:
             log.exception("request failed")
@@ -136,6 +139,7 @@ async def _main(caller: ModelCaller) -> None:
     server = await asyncio.start_unix_server(runtime.serve_client, path=str(sock))
     sock.chmod(0o600)
     log.info("runtime %s listening on %s", os.getpid(), sock)
+    client.release_start_lock()
     watcher = asyncio.ensure_future(runtime.idle_watch(server))
     async with server:
         await watcher
@@ -151,6 +155,8 @@ def serve(caller: Optional[ModelCaller] = None) -> int:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
+            log.info("another runtime holds %s; exiting", paths.pid_path())
+            client.release_start_lock()
             return 0
         lock.seek(0)
         lock.truncate()

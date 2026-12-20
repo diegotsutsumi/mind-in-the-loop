@@ -29,6 +29,10 @@ def pid_path() -> Path:
     return run_dir() / "mitl.pid"
 
 
+def start_lock_path() -> Path:
+    return run_dir() / "start.lock"
+
+
 def sessions_dir() -> Path:
     return home() / "sessions"
 

@@ -37,6 +37,7 @@ def main(argv: List[str]) -> int:
     if argv[0] == "serve":
         from . import bootstrap
 
+        client.begin_start()
         bootstrap.ensure_runtime(["serve"])
         from . import server
 

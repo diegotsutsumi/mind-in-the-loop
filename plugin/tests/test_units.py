@@ -6,6 +6,8 @@ import io
 import json
 import os
 import shutil
+import signal
+import subprocess
 import tempfile
 import time
 import unittest
@@ -21,7 +23,7 @@ from mitl.record import ProfileCell
 from mitl.redact import redact
 from mitl.schema import errors
 from mitl.spec import SpecError, apply_overrides, load_spec, load_template, validate_template
-from tests.helpers import IsolatedHome
+from tests.helpers import IsolatedHome, StubCaller
 
 SPEC = load_spec()
 
@@ -400,6 +402,156 @@ class AgentChecksTest(unittest.TestCase):
         self.assertEqual(check({**base, "practice": "structured_critique"}), [])
         self.assertTrue(check({**base, "decision": "keep"}))
         self.assertTrue(check({**base, "lift": ["mv_unknown"]}))
+
+
+class StartRuntimeTest(IsolatedHome):
+    """A burst of starts spawns one runtime; a start that died, or a runtime that listens, lets the next one through."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.spawned = Path(self._home) / "spawned"
+        self.launcher = Path(self._home) / "fake-mitl"
+        self.children: list = []
+        real_popen = subprocess.Popen
+
+        def popen(*args, **kwargs):
+            child = real_popen(*args, **kwargs)
+            self.children.append(child)
+            return child
+
+        for patch in (mock.patch.object(paths, "LAUNCHER", self.launcher), mock.patch.object(subprocess, "Popen", popen)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def tearDown(self) -> None:
+        for child in self.children:
+            child.kill()
+            child.wait()
+        super().tearDown()
+
+    def runtime(self, body: str) -> None:
+        plugin = str(Path(__file__).resolve().parents[1])
+        self.launcher.write_text(f"import sys, time\nsys.path.insert(0, {plugin!r})\n"
+                                 f"open({str(self.spawned)!r}, 'a').write('x')\n{body}\n")
+
+    def start(self, times: int = 1) -> int:
+        for _ in range(times):
+            client.start_runtime()
+        return len(self.children)
+
+    def test_a_burst_of_starts_spawns_one_runtime_while_it_starts(self) -> None:
+        self.runtime("time.sleep(30)")
+        self.assertEqual(self.start(4), 1)
+
+    def test_a_start_that_died_is_tried_again(self) -> None:
+        self.runtime("time.sleep(30)")
+        self.assertEqual(self.start(), 1)
+        self.children[0].kill()
+        self.children[0].wait()
+        self.assertEqual(self.start(), 2)
+
+    def test_a_runtime_that_released_the_start_lets_the_next_one_through(self) -> None:
+        released = Path(self._home) / "released"
+        self.runtime(f"from mitl import client\nclient.release_start_lock()\nopen({str(released)!r}, 'w')\ntime.sleep(30)")
+        self.assertEqual(self.start(), 1)
+        deadline = time.monotonic() + 10
+        while not released.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertIsNone(self.children[0].poll(), "the runtime is still running")
+        self.assertEqual(self.start(), 2)
+
+    def test_a_command_whose_request_outlasts_its_wait_still_starts_the_runtime(self) -> None:
+        self.runtime("time.sleep(30)")
+
+        def slow(payload, timeout_s):
+            time.sleep(0.3)
+            raise client.RuntimeUnavailable("timed out")
+
+        with mock.patch.object(client, "request", side_effect=slow), self.assertRaises(client.RuntimeUnavailable):
+            client.call({"op": "ingest"}, timeout_s=0.3, start_wait_s=0.0)
+        self.assertEqual(len(self.children), 1)
+
+    def test_a_spawn_the_system_refuses_is_reported_as_unavailable(self) -> None:
+        self.runtime("time.sleep(30)")
+        refused = BlockingIOError(11, "Resource temporarily unavailable")
+        with mock.patch.object(subprocess, "Popen", side_effect=refused), self.assertRaises(client.RuntimeUnavailable):
+            client.start_runtime()
+
+    def test_a_waiting_command_keeps_waiting_when_a_restart_fails(self) -> None:
+        answers = iter([client.RuntimeUnavailable("down")] * 12 + [{"ok": True}])
+
+        def request(payload, timeout_s):
+            answer = next(answers)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        starts = iter([None, OSError(24, "Too many open files")])
+
+        def start() -> None:
+            failure = next(starts, None)
+            if failure is not None:
+                raise client.RuntimeUnavailable(str(failure))
+
+        with mock.patch.object(client, "request", side_effect=request), \
+                mock.patch.object(client, "start_runtime", side_effect=start):
+            self.assertEqual(client.call({"op": "ping"}, timeout_s=0.1, start_wait_s=5.0), {"ok": True})
+
+    def test_a_runtime_that_finds_another_running_lets_the_next_start_through(self) -> None:
+        import fcntl
+
+        from mitl import server
+
+        paths.ensure_private_dir(paths.run_dir())
+        start_lock = os.open(paths.start_lock_path(), os.O_CREAT | os.O_RDWR)
+        fcntl.flock(start_lock, fcntl.LOCK_EX)
+        with open(paths.pid_path(), "a+") as other:
+            fcntl.flock(other, fcntl.LOCK_EX)
+            with mock.patch.dict(os.environ, {client.START_LOCK_FD: str(start_lock)}):
+                self.assertEqual(server.serve(caller=StubCaller({})), 0)
+        self.runtime("time.sleep(30)")
+        self.assertEqual(self.start(), 1)
+
+    def test_a_start_while_a_runtime_listens_spawns_nothing_even_if_it_is_stalled(self) -> None:
+        import socket
+
+        paths.ensure_private_dir(paths.run_dir())
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(listener.close)
+        listener.bind(str(paths.socket_path()))
+        listener.listen()
+        self.runtime("time.sleep(30)")
+        started = time.monotonic()
+        self.assertEqual(self.start(), 0)
+        self.assertLess(time.monotonic() - started, 0.5)
+
+    def test_a_start_that_hangs_is_given_up_after_its_deadline(self) -> None:
+        self.runtime("from mitl import client\nclient.START_DEADLINE_S = 1\nclient.begin_start()\ntime.sleep(30)")
+        self.assertEqual(self.start(), 1)
+        self.children[0].wait(10)
+        self.assertEqual(self.start(), 2)
+
+    def test_a_runtime_that_listens_keeps_running_past_the_deadline(self) -> None:
+        devnull = os.open(os.devnull, os.O_RDONLY)
+        with mock.patch.dict(os.environ, {client.START_LOCK_FD: str(devnull)}):
+            try:
+                client.begin_start()
+                client.release_start_lock()
+            finally:
+                remaining = signal.alarm(0)
+        self.assertEqual(remaining, 0)
+
+    def test_a_start_that_cannot_be_spawned_is_reported_as_unavailable(self) -> None:
+        Path(self._home, "run").write_text("not a folder")
+        with self.assertRaises(client.RuntimeUnavailable) as failed:
+            client.call({"op": "ping"}, timeout_s=0.2, start_wait_s=0.2)
+        self.assertIn("could not start the MITL runtime", str(failed.exception))
+
+    def test_a_waiting_command_starts_again_when_the_start_dies(self) -> None:
+        self.runtime("sys.exit(1)")
+        with self.assertRaises(client.RuntimeUnavailable):
+            client.call({"op": "ping"}, timeout_s=0.2, start_wait_s=2.5)
+        self.assertGreaterEqual(len(self.children), 2)
 
 
 if __name__ == "__main__":

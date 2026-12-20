@@ -5,6 +5,7 @@ import json
 import re
 import unittest
 from typing import Any, Dict, List, Optional
+from unittest import mock
 
 from mitl import commands_runtime, config, session, spool, steering
 from mitl.domain import Event
@@ -283,6 +284,23 @@ class EngagementAsAutomationGrowsTest(PipelineCase):
 
 
 class RuntimeTest(PipelineCase):
+    def test_a_connection_that_sends_nothing_is_closed_without_an_error(self):
+        from mitl import server
+
+        runtime = Runtime(self.orch, idle_exit_s=600)
+        writer = mock.Mock()
+
+        async def closed_at_once() -> None:
+            reader = asyncio.StreamReader()
+            reader.feed_eof()
+            await runtime.serve_client(reader, writer)
+
+        with mock.patch.object(server.log, "exception") as logged:
+            asyncio.run(closed_at_once())
+        logged.assert_not_called()
+        writer.write.assert_not_called()
+        writer.close.assert_called_once_with()
+
     def test_spool_ingest_steer_and_commands(self):
         runtime = Runtime(self.orch, idle_exit_s=600)
         spool.append(self.key, [

@@ -1,12 +1,14 @@
 """End to end: the real hook script and a real runtime process, with a fake `claude` binary for the model."""
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -72,6 +74,26 @@ class EndToEndTest(unittest.TestCase):
 
     def context(self, output: Dict[str, Any]) -> Optional[str]:
         return output.get("hookSpecificOutput", {}).get("additionalContext")
+
+    def test_a_burst_of_session_starts_starts_one_runtime(self):
+        payload = json.dumps({"session_id": "burst", "cwd": self.home, "source": "startup"})
+        hooks = [subprocess.Popen([sys.executable, "-I", str(LAUNCHER), "hook", "claude-code", "SessionStart"],
+                                  stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, env={**self.env, "MITL": "standard"})
+                 for _ in range(6)]
+        threads = [threading.Thread(target=hook.communicate, args=(payload.encode(), 30)) for hook in hooks]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        log = Path(self.home) / "logs" / "runtime.log"
+        deadline = time.monotonic() + 30
+        while "listening" not in (log.read_text() if log.exists() else "") and time.monotonic() < deadline:
+            time.sleep(0.1)
+        time.sleep(1.0)
+        self.assertEqual(log.read_text().count("listening on"), 1)
+        self.assertNotIn("another runtime holds", log.read_text())
+        with open(Path(self.home) / "run" / "start.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
     def test_session_from_switch_on_to_steered_prompt_to_switch_off(self):
         self.assertEqual(self.hook("UserPromptSubmit", prompt="Summarise this PR"), {}, "off means off")
