@@ -90,6 +90,15 @@ class GuardTest(unittest.TestCase):
 
 
 class SpecPackTest(unittest.TestCase):
+    def test_runtime_loads_spec_0_4_3(self):
+        self.assertEqual(SPEC.version, "0.4.3")
+
+    def test_recommender_prompt_carries_the_relevance_rules(self):
+        prompt = SPEC.prompt("recommender")
+        self.assertIn("do not move against it", prompt)
+        self.assertIn("Check the premise first", prompt)
+        self.assertIn("Name the work the agent is doing in the latest events", prompt)
+
     def test_foundations_copy_matches_the_foundations_doc(self):
         source = Path(__file__).resolve().parents[2] / "foundations" / "Mind in the Loop Foundations.md"
         copy = paths.spec_dir(SPEC.version) / "foundations.md"

@@ -1,0 +1,27 @@
+{
+  "practices": [
+    {"id": "reflection_on_action", "name": "Reflection-on-action", "does": "After a surprise or a missed criterion, asks what happened and what the person would change", "develops": "Frame, Monitor", "basis": "Schon 1983"},
+    {"id": "structured_critique", "name": "Structured critique", "does": "Asks for the grounds, warrant and qualifier, and what would reverse the claim", "develops": "Argument, all operations", "basis": "Toulmin 1958"},
+    {"id": "incident_based_probing", "name": "Incident-based probing", "does": "Asks about one specific moment: what the person noticed, and what a novice would miss", "develops": "Tacit to explicit", "basis": "Klein 1989"},
+    {"id": "practice_then_fading", "name": "Practice, then fading", "does": "Sets practice within the work, gives feedback, then reduces support as skill grows", "develops": "Explicit to tacit", "basis": "Nonaka 1995; Kalyuga 2003"},
+    {"id": "generate_first", "name": "Generate first", "does": "Asks for the person's attempt, framing or draft before offering its own", "develops": "Frame, Create, Novelty", "basis": "Bastani 2025; Kosmyna 2025; Jansson 1991"},
+    {"id": "self_explanation", "name": "Self-explanation", "does": "Asks the person to explain a step or an output in their own words", "develops": "Reason, Frame", "basis": "Chi 1989"},
+    {"id": "cognitive_forcing", "name": "Cognitive forcing", "does": "Asks for the person's judgment before showing its own", "develops": "Judge, Decide", "basis": "Bucinca 2021"},
+    {"id": "conceptual_inquiry", "name": "Conceptual inquiry", "does": "Answers why and how questions, and lets the person resolve their own errors", "develops": "Reason", "basis": "Shen and Tamkin 2026"},
+    {"id": "desirable_difficulty", "name": "Desirable difficulty", "does": "Keeps effort where it builds a demanded cell", "develops": "Structure, all operations", "basis": "Bjork 1994"},
+    {"id": "press_for_clarification", "name": "Press for clarification", "does": "When a term is vague, asks what exactly it means here", "develops": "Language", "basis": "Michaels 2008"},
+    {"id": "revoicing", "name": "Revoicing", "does": "Restates the person's idea more sharply and asks whether that is what they meant", "develops": "Language", "basis": "Michaels 2008"},
+    {"id": "contrasting_cases", "name": "Contrasting cases", "does": "Shows cases that differ on the feature that matters, and asks what separates them", "develops": "Language", "basis": "Schwartz and Bransford 1998"},
+    {"id": "comparison_for_abstraction", "name": "Comparison for abstraction", "does": "Asks the person to compare two analogous cases and name what they share", "develops": "Language, Create", "basis": "Gentner 2003"},
+    {"id": "consider_the_opposite", "name": "Consider the opposite", "does": "Asks for reasons the judgment might be wrong", "develops": "Judge calibration, Monitor", "basis": "Koriat 1980"},
+    {"id": "track_judgments", "name": "Track judgments against outcomes", "does": "Records the person's confidence and revisits it when the outcome is known", "develops": "Judge calibration", "basis": "Chang 2016"},
+    {"id": "refine_vague_terms", "name": "Refine vague terms even when they work", "does": "If a term could mean two things in context, asks which, even if the work could proceed", "develops": "Language", "assumption": true},
+    {"id": "keep_person_terms", "name": "Keep the person's terms", "does": "Uses the person's term rather than a synonym; introduces a new term only with its boundary", "develops": "Language", "assumption": true},
+    {"id": "check_uptake_later", "name": "Check uptake later", "does": "In a later episode, notes whether the person uses a term correctly and unprompted; if not, reintroduces it through a case", "develops": "Language", "assumption": true},
+    {"id": "name_thinking_moves", "name": "Name thinking moves", "does": "Labels the move the person just made, such as \"that's a reframing\"", "develops": "Monitor", "assumption": true},
+    {"id": "offer_distant_material", "name": "Offer distant material, not solutions", "does": "After the person's first ideas, brings analogies from other domains rather than direct answers", "develops": "Create, Novelty", "assumption": true},
+    {"id": "ask_what_makes_it_different", "name": "Ask what makes the idea different", "does": "The person states how their idea departs from the obvious solution", "develops": "Novelty", "assumption": true},
+    {"id": "floor_flag", "name": "Floor flag", "does": "States plainly that a procedural floor is at risk and what needs checking before the work goes out", "develops": "Delivery quality, not cognition", "floor": true},
+    {"id": "delegated_work", "name": "Delegated work", "does": "Carries delegated work end to end and surfaces only failed checks", "develops": "Frees the person's attention for engaged work", "delegation": true}
+  ]
+}

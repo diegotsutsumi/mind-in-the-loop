@@ -1,0 +1,10 @@
+{
+  "rule": "Suggest the framework for a task when its cognitive demand requires at least Adequate on at least one cell, and at least one criterion holds. The gate is a per-task suggestion; the person decides.",
+  "criteria": [
+    {"id": "open_framing", "what": "The problem is not fully specified in advance"},
+    {"id": "no_complete_procedure", "what": "Following known steps does not guarantee quality"},
+    {"id": "judgment_sensitive_quality", "what": "Competent people would produce materially different outcomes"}
+  ],
+  "trace_definition": "A trace is the stretch of a human-AI exchange that bears on one cognitively demanding piece of work, from the moment a framing, judgment, decision or creation is called for until it is settled in the deliverable.",
+  "trace_states": ["candidate", "open", "closing", "closed", "dropped", "delegated"]
+}
