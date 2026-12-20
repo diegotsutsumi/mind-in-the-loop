@@ -21,3 +21,7 @@ Templates under the person's Mind in the Loop folder are found before the bundle
 ### Engagement fields per kind of work
 
 Each kind of work carries the person's role and whether it may be delegated. The steward reads them, and an accepted proposal overrides them in the person's configuration rather than in the template, so a template stays shared.
+
+### A floor must not encode one team's convention
+
+A floor is a check the field treats as non-negotiable, so a template MUST NOT state a convention only some teams follow — an ADR's status field, a fixed document layout — as a floor: the field's general practice is that an ADR follows the team's own template, not a specific one. A criterion that names a field some teams omit (a status) cannot be a floor every team's template can satisfy; reword it to what the field requires everywhere, or mark it a convention the team's own template must declare. The bundled `adr-format` floor is the first instance fixed under this guideline.
