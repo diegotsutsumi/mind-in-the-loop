@@ -6,6 +6,8 @@ import io
 import json
 import pathlib
 import shutil
+import subprocess
+import sys
 import threading
 from http.server import HTTPServer
 from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple
@@ -162,6 +164,19 @@ class UiHandlerTest(IsolatedHome):
 
 
 class UiStartTest(IsolatedHome):
+    def test_prints_its_address_at_once_when_the_output_is_piped(self):
+        code = "from mitl import ui; ui.start(open_browser=False)"
+        root = pathlib.Path(ui.__file__).resolve().parents[1]
+        proc = subprocess.Popen([sys.executable, "-c", code], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        killer = threading.Timer(10, proc.kill)  # a server that prints nothing would block readline for good
+        killer.start()
+        try:
+            self.assertIn("MITL UI running at http://127.0.0.1:", proc.stdout.readline())
+        finally:
+            killer.cancel()
+            proc.kill()
+            proc.communicate()
+
     def test_skips_busy_ports_and_opens_the_browser_on_the_bound_one(self):
         bound = []
 
